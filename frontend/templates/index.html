@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bujji | Personal AI OS</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="app-container">
+        
+        <!-- Header -->
+        <header class="glass-header">
+            <div class="logo-area">
+                <div class="orb-icon pulse-animation"></div>
+                <h1 class="brand-text">BUJJI</h1>
+                <div class="status-indicator active" id="systemStatus" title="System Online"></div>
+            </div>
+            <div class="header-actions">
+                <button class="icon-btn" id="themeToggle" title="Toggle Theme">🌓</button>
+                <button class="icon-btn" id="settingsBtn" title="Settings">⚙️</button>
+            </div>
+        </header>
+
+        <div class="main-layout">
+            <!-- Main Chat Area -->
+            <main class="chat-area glass-panel">
+                <div class="chat-messages" id="chatContainer">
+                    <div class="welcome-screen">
+                        <div class="big-orb wave-animation"></div>
+                        <h2>Good Evening, Jashwanth!</h2>
+                        <p>I am Bujji, your personal AI. How can I help you today?</p>
+                    </div>
+                </div>
+
+                <!-- Voice Visualizer Overlay -->
+                <div class="visualizer-overlay hidden" id="voiceVisualizer">
+                    <div class="audio-bars">
+                        <div class="bar"></div>
+                        <div class="bar"></div>
+                        <div class="bar"></div>
+                        <div class="bar"></div>
+                        <div class="bar"></div>
+                    </div>
+                    <p class="visualizer-text">Listening...</p>
+                </div>
+
+                <!-- Input Area -->
+                <div class="input-container">
+                    <div class="quick-actions horizontal-scroll" id="quickActions">
+                        <span class="chip">🌤 Weather</span>
+                        <span class="chip">📅 Today's Schedule</span>
+                        <span class="chip">📝 New Note</span>
+                        <span class="chip">💻 Computer</span>
+                        <span class="chip">🔍 Search Web</span>
+                        <span class="chip">🎵 Play Music</span>
+                    </div>
+                    
+                    <div class="input-box glass-panel-inner">
+                        <button class="lang-toggle" id="langToggle">EN</button>
+                        <input type="text" id="messageInput" placeholder="Message Bujji or use voice..." autocomplete="off">
+                        <button class="mic-btn" id="micBtn" title="Hold to speak (Ctrl+M)">🎙️</button>
+                        <button class="send-btn" id="sendBtn">➤</button>
+                    </div>
+                    <div class="status-text" id="statusText">Ready</div>
+                </div>
+            </main>
+
+            <!-- Right Sidebar -->
+            <aside class="sidebar glass-panel">
+                <div class="sidebar-tabs">
+                    <button class="tab-btn active" data-tab="system">System</button>
+                    <button class="tab-btn" data-tab="memory">Memory</button>
+                    <button class="tab-btn" data-tab="notes">Notes</button>
+                    <button class="tab-btn" data-tab="reminders">Reminders</button>
+                </div>
+                
+                <div class="tab-content" id="tabContent">
+                    <!-- Dynamic Content -->
+                    <div class="panel-content active" id="systemPanel">
+                        <h3>System Status</h3>
+                        <div class="stat-row"><span>CPU</span> <span id="cpuStat">--%</span></div>
+                        <div class="stat-row"><span>RAM</span> <span id="ramStat">--%</span></div>
+                        <div class="stat-row"><span>Ollama</span> <span class="badge success" id="ollamaStat">Online</span></div>
+                        <div class="stat-row"><span>Voice</span> <span class="badge success" id="voiceStat">Ready</span></div>
+                    </div>
+                </div>
+            </aside>
+        </div>
+        
+    </div>
+    
+    <!-- Toast Notifications -->
+    <div id="toastContainer" class="toast-container"></div>
+
+    <script src="/static/main.js"></script>
+</body>
+</html>

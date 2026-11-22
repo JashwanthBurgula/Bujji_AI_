@@ -1,0 +1,1 @@
+"""platform_adapters package."""

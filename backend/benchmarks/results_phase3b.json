@@ -1,0 +1,221 @@
+{
+  "timestamp": 1792588775.9496493,
+  "free_ram_before_benchmark_mb": 2758.5234375,
+  "free_ram_after_benchmark_mb": 2159.83984375,
+  "overall_delta_mb": -598.68359375,
+  "ready_state_definition": "Browser launched, navigated to local fixture, document complete, and button interactive",
+  "d1_chrome_process_tree_memory": {
+    "about_blank": {
+      "trials": [
+        {
+          "trial": 1,
+          "page_type": "about:blank",
+          "process_count": 8,
+          "chrome_tree_rss_mb": 445.7890625,
+          "free_ram_before_mb": 2758.484375,
+          "free_ram_during_mb": 2487.26171875,
+          "free_ram_after_mb": 2728.82421875,
+          "net_ram_delta_mb": -29.66015625
+        },
+        {
+          "trial": 2,
+          "page_type": "about:blank",
+          "process_count": 8,
+          "chrome_tree_rss_mb": 443.11328125,
+          "free_ram_before_mb": 2719.08984375,
+          "free_ram_during_mb": 2460.90234375,
+          "free_ram_after_mb": 2644.9609375,
+          "net_ram_delta_mb": -74.12890625
+        },
+        {
+          "trial": 3,
+          "page_type": "about:blank",
+          "process_count": 8,
+          "chrome_tree_rss_mb": 461.94140625,
+          "free_ram_before_mb": 2646.15234375,
+          "free_ram_during_mb": 2322.79296875,
+          "free_ram_after_mb": 2575.81640625,
+          "net_ram_delta_mb": -70.3359375
+        },
+        {
+          "trial": 4,
+          "page_type": "about:blank",
+          "process_count": 8,
+          "chrome_tree_rss_mb": 463.7734375,
+          "free_ram_before_mb": 2570.3125,
+          "free_ram_during_mb": 2126.828125,
+          "free_ram_after_mb": 2364.4765625,
+          "net_ram_delta_mb": -205.8359375
+        },
+        {
+          "trial": 5,
+          "page_type": "about:blank",
+          "process_count": 8,
+          "chrome_tree_rss_mb": 459.13671875,
+          "free_ram_before_mb": 2379.6328125,
+          "free_ram_during_mb": 2007.86328125,
+          "free_ram_after_mb": 2236.39453125,
+          "net_ram_delta_mb": -143.23828125
+        }
+      ],
+      "mean_rss_mb": 454.75078125,
+      "p50_rss_mb": 459.13671875,
+      "p95_rss_mb": 463.7734375
+    },
+    "heavy_fixture": {
+      "trials": [
+        {
+          "trial": 1,
+          "page_type": "heavy_fixture",
+          "process_count": 8,
+          "chrome_tree_rss_mb": 491.15234375,
+          "free_ram_before_mb": 2279.203125,
+          "free_ram_during_mb": 1998.453125,
+          "free_ram_after_mb": 2292.5546875,
+          "net_ram_delta_mb": 13.3515625
+        },
+        {
+          "trial": 2,
+          "page_type": "heavy_fixture",
+          "process_count": 8,
+          "chrome_tree_rss_mb": 486.8984375,
+          "free_ram_before_mb": 2291.515625,
+          "free_ram_during_mb": 2185.88671875,
+          "free_ram_after_mb": 2520.2578125,
+          "net_ram_delta_mb": 228.7421875
+        },
+        {
+          "trial": 3,
+          "page_type": "heavy_fixture",
+          "process_count": 8,
+          "chrome_tree_rss_mb": 475.046875,
+          "free_ram_before_mb": 2542.34375,
+          "free_ram_during_mb": 2340.3828125,
+          "free_ram_after_mb": 2660.890625,
+          "net_ram_delta_mb": 118.546875
+        },
+        {
+          "trial": 4,
+          "page_type": "heavy_fixture",
+          "process_count": 8,
+          "chrome_tree_rss_mb": 489.59375,
+          "free_ram_before_mb": 2660.75,
+          "free_ram_during_mb": 2298.61328125,
+          "free_ram_after_mb": 2499.2890625,
+          "net_ram_delta_mb": -161.4609375
+        },
+        {
+          "trial": 5,
+          "page_type": "heavy_fixture",
+          "process_count": 8,
+          "chrome_tree_rss_mb": 490.90625,
+          "free_ram_before_mb": 2497.90625,
+          "free_ram_during_mb": 2213.31640625,
+          "free_ram_after_mb": 2520.79296875,
+          "net_ram_delta_mb": 22.88671875
+        }
+      ],
+      "mean_rss_mb": 486.71953125,
+      "p50_rss_mb": 489.59375,
+      "p95_rss_mb": 491.15234375
+    }
+  },
+  "d2_cold_startup_timing": {
+    "trials": [
+      {
+        "trial": 1,
+        "startup_to_ready_ms": 959.1920000002574,
+        "process_count": 8,
+        "chrome_tree_rss_mb": 481.83203125,
+        "free_ram_before_mb": 2529.94140625,
+        "free_ram_after_mb": 2520.1015625
+      },
+      {
+        "trial": 2,
+        "startup_to_ready_ms": 751.4905999996699,
+        "process_count": 8,
+        "chrome_tree_rss_mb": 474.07421875,
+        "free_ram_before_mb": 2513.59765625,
+        "free_ram_after_mb": 2650.72265625
+      },
+      {
+        "trial": 3,
+        "startup_to_ready_ms": 728.9419999997335,
+        "process_count": 8,
+        "chrome_tree_rss_mb": 461.13671875,
+        "free_ram_before_mb": 2665.9375,
+        "free_ram_after_mb": 2599.99609375
+      },
+      {
+        "trial": 4,
+        "startup_to_ready_ms": 781.7965999984153,
+        "process_count": 8,
+        "chrome_tree_rss_mb": 478.1015625,
+        "free_ram_before_mb": 2600.84375,
+        "free_ram_after_mb": 2497.13671875
+      },
+      {
+        "trial": 5,
+        "startup_to_ready_ms": 994.9816999996983,
+        "process_count": 8,
+        "chrome_tree_rss_mb": 481.1640625,
+        "free_ram_before_mb": 2504.69921875,
+        "free_ram_after_mb": 2355.890625
+      }
+    ],
+    "mean_startup_to_ready_ms": 843.2805799995549,
+    "p50_startup_to_ready_ms": 781.7965999984153,
+    "p95_startup_to_ready_ms": 994.9816999996983
+  },
+  "warm_primitives_latency": {
+    "warm_navigation": {
+      "n": 20,
+      "p50_ms": 32.61740000016289,
+      "p95_ms": 692.9034999993746
+    },
+    "type_operation": {
+      "n": 20,
+      "p50_ms": 386.9459999987157,
+      "p95_ms": 437.50659999932395
+    },
+    "click_operation": {
+      "n": 20,
+      "p50_ms": 50.04630000075849,
+      "p95_ms": 71.11260000056063
+    },
+    "read_operation": {
+      "n": 0,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0
+    },
+    "desktop_resolution": {
+      "n": 20,
+      "p50_ms": 0.00039999940781854093,
+      "p95_ms": 0.004800000169780105
+    }
+  },
+  "component_budget": {
+    "chrome_playwright_local_fixture": {
+      "status": "measured",
+      "resident_memory_blank_mean_mb": 454.75078125,
+      "resident_memory_heavy_mean_mb": 486.71953125,
+      "cold_startup_mean_ms": 843.2805799995549
+    },
+    "chrome_real_sites_whatsapp_web": {
+      "status": "not measured",
+      "reason": "Idle local fixtures do not establish memory use on real sites. Real-site browser memory remains not measured during Phase 3B."
+    },
+    "faster_whisper": {
+      "status": "not measured",
+      "reason": "Host RAM stability protection; ML speech recognition deferred to Phase 4A."
+    },
+    "coqui_xtts_v2": {
+      "status": "not measured",
+      "reason": "Host RAM stability protection; TTS voice synthesis deferred to Phase 4A."
+    },
+    "ollama_7b": {
+      "status": "not measured",
+      "reason": "Explicit user constraint: do not load 7B model during Phase 3B resource benchmarks."
+    }
+  }
+}

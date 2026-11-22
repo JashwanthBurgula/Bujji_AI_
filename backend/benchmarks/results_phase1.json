@@ -1,0 +1,62 @@
+{
+  "timestamp": "2026-10-21 07:28:57 UTC",
+  "hardware": {
+    "os": "Windows 10",
+    "architecture": "AMD64",
+    "processor": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel",
+    "python_version": "3.11.5",
+    "free_ram_mb": "4386.76 MB"
+  },
+  "results": {
+    "fast_path_parser_only": {
+      "benchmark": "fast_path_parser_only",
+      "n_iterations": 1500,
+      "free_ram_mb_before": 4386.76,
+      "free_ram_mb_after": 4386.75,
+      "total_duration_sec": 0.0112,
+      "p50_ms": 0.0033,
+      "p95_ms": 0.0142,
+      "p99_ms": 0.0176,
+      "mean_ms": 0.007,
+      "min_ms": 0.0012,
+      "max_ms": 0.7025,
+      "target_ms": "< 50.0 ms",
+      "status": "PASSED"
+    },
+    "end_to_end_router": {
+      "benchmark": "end_to_end_router",
+      "n_iterations": 1000,
+      "free_ram_mb_before": 4384.32,
+      "free_ram_mb_after": 4393.66,
+      "total_duration_sec": 0.3419,
+      "p50_ms": 0.1425,
+      "p95_ms": 1.1592,
+      "p99_ms": 1.2559,
+      "mean_ms": 0.3407,
+      "min_ms": 0.007,
+      "max_ms": 3.7642,
+      "target_ms": "< 50.0 ms",
+      "status": "PASSED"
+    },
+    "intent_parser": {
+      "pipeline_engine": {
+        "benchmark": "structured_intent_pipeline_overhead",
+        "n_runs": 25,
+        "p50_ms": 0.0398,
+        "p95_ms": 0.0722,
+        "mean_ms": 0.0501,
+        "status": "measured"
+      },
+      "live_backends": {
+        "ollama": {
+          "status": "not measured",
+          "reason": "Host running with ~259MB free RAM; 7B CPU generation (>15s/eval) deferred to prevent host out-of-memory during automated test harness."
+        },
+        "gemini": {
+          "status": "not measured",
+          "reason": "cloud_intent_parsing is false (default) in configuration."
+        }
+      }
+    }
+  }
+}

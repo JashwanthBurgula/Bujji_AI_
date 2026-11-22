@@ -1,0 +1,45 @@
+{
+  "affirmative": [
+    "yes",
+    "confirm",
+    "proceed",
+    "sure",
+    "okay",
+    "ok",
+    "yes please",
+    "sare",
+    "avunu",
+    "ha",
+    "cheyyi",
+    "alage",
+    "avunandi",
+    "sare cheyyandi",
+    "sare bro"
+  ],
+  "negative": [
+    "no",
+    "cancel",
+    "abort",
+    "stop",
+    "dont",
+    "don't",
+    "oddu",
+    "vaddu",
+    "raddhu",
+    "aapu",
+    "vaddandi",
+    "aapandi"
+  ],
+  "templates": {
+    "whatsapp_send_message": "Send message to {target} on WhatsApp. Confirm?",
+    "initiate_call": "Call {target} on WhatsApp. Confirm?",
+    "type_chat_prompt": "Type prompt into {service}. Confirm?",
+    "type_ide_prompt": "Type prompt into Antigravity. Confirm?",
+    "submit_ide_prompt": "Submit prompt in Antigravity. Confirm?",
+    "submit_chat_prompt": "Submit prompt to {service}. Confirm?",
+    "delete_file": "Delete file {target}. Confirm?",
+    "git_reset": "Reset git changes. Confirm?",
+    "execute_shell_script": "Execute shell script {target}. Confirm?",
+    "default": "{action} {target}. Confirm?"
+  }
+}

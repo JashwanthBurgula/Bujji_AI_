@@ -1,0 +1,16 @@
+"""Call adapter protocol."""
+from __future__ import annotations
+
+from typing import Optional, Protocol
+
+from calls.models import CallInfo
+
+
+class CallAdapter(Protocol):
+    platform: str
+
+    def get_current_call(self) -> Optional[CallInfo]: ...
+    def answer_call(self, call: CallInfo) -> tuple[bool, str]: ...
+    def reject_call(self, call: CallInfo) -> tuple[bool, str]: ...
+    def end_call(self, call: CallInfo) -> tuple[bool, str]: ...
+    def can_inject_call_audio(self) -> bool: ...

@@ -1,0 +1,37 @@
+{
+  "site": "claude_ai",
+  "version": "1.0.0",
+  "description": "Claude.ai element selector configurations (UNVERIFIED baseline)",
+  "elements": {
+    "prompt_input": {
+      "description": "Claude prompt input area",
+      "strategies": [
+        {"type": "role", "role": "textbox", "name": "Write your prompt to Claude"},
+        {"type": "aria_label", "value": "Write your prompt to Claude"},
+        {"type": "css", "value": "div[contenteditable='true'], fieldset div[contenteditable='true']"}
+      ],
+      "verified": false,
+      "last_verified": null
+    },
+    "send_button": {
+      "description": "Claude submit prompt button",
+      "strategies": [
+        {"type": "role", "role": "button", "name": "Send Message"},
+        {"type": "aria_label", "value": "Send Message"},
+        {"type": "css", "value": "button[aria-label*='Send'], button[data-testid='send-button']"}
+      ],
+      "verified": false,
+      "last_verified": null
+    },
+    "new_chat_button": {
+      "description": "Start new chat button",
+      "strategies": [
+        {"type": "role", "role": "button", "name": "Start new chat"},
+        {"type": "aria_label", "value": "Start new chat"},
+        {"type": "css", "value": "a[href='/new'], button[aria-label*='new chat']"}
+      ],
+      "verified": false,
+      "last_verified": null
+    }
+  }
+}

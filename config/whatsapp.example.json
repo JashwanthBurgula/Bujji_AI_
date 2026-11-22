@@ -1,0 +1,12 @@
+{
+  "authorized_callers": [
+    "Owner",
+    "Family",
+    "+919876543210"
+  ],
+  "auto_answer_enabled": true,
+  "greeting": "Hello Sir! Bujji is online and connected. How can I assist you on your PC?",
+  "goodbye": "Goodbye Sir. Disconnecting the call now.",
+  "preferred_voice": "en-IN-NeerjaNeural",
+  "audio_device_hint": "Default"
+}

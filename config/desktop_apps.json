@@ -1,0 +1,40 @@
+{
+  "version": "1.0.0",
+  "allowed_applications": {
+    "notepad": {
+      "display_name": "Notepad",
+      "executable": "notepad.exe",
+      "aliases": ["notepad", "text editor", "notes"],
+      "window_title_keywords": ["Notepad", "Untitled - Notepad"],
+      "allow_close": true
+    },
+    "chrome": {
+      "display_name": "Google Chrome",
+      "executable": "chrome.exe",
+      "aliases": ["chrome", "browser", "google chrome"],
+      "window_title_keywords": ["Google Chrome", "Chrome"],
+      "allow_close": true
+    },
+    "vscode": {
+      "display_name": "Visual Studio Code",
+      "executable": "Code.exe",
+      "aliases": ["vscode", "vs code", "code", "editor"],
+      "window_title_keywords": ["Visual Studio Code"],
+      "allow_close": true
+    },
+    "whatsapp": {
+      "display_name": "WhatsApp Desktop",
+      "executable": "WhatsApp.exe",
+      "aliases": ["whatsapp", "whatsapp desktop"],
+      "window_title_keywords": ["WhatsApp"],
+      "allow_close": true
+    },
+    "antigravity": {
+      "display_name": "Antigravity",
+      "executable": "Antigravity.exe",
+      "aliases": ["antigravity", "antigravity ide", "agy"],
+      "window_title_keywords": ["Antigravity"],
+      "allow_close": true
+    }
+  }
+}

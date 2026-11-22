@@ -1,0 +1,13 @@
+{
+  "_comment": "Bujji Code Copilot project map. Add your projects below.",
+  "_format": "\"spoken name\": \"absolute path to folder or file\"",
+  "projects": {
+    "bujji":          "D:\\AI_Bujji\\Bujji_AI",
+    "bujji ai":       "D:\\AI_Bujji\\Bujji_AI",
+    "backend":        "D:\\AI_Bujji\\Bujji_AI\\backend",
+    "bujji backend":  "D:\\AI_Bujji\\Bujji_AI\\backend",
+    "tools":          "D:\\AI_Bujji\\Bujji_AI\\backend\\tools",
+    "voice loop":     "D:\\AI_Bujji\\Bujji_AI\\backend\\voice_loop.py",
+    "copilot":        "D:\\AI_Bujji\\Bujji_AI\\backend\\copilot"
+  }
+}

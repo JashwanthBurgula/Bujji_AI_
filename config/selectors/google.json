@@ -1,0 +1,27 @@
+{
+  "site": "google",
+  "version": "1.0.0",
+  "description": "Google Search element selector configurations (UNVERIFIED baseline)",
+  "elements": {
+    "search_input": {
+      "description": "Google main search query input",
+      "strategies": [
+        {"type": "role", "role": "combobox", "name": "Search"},
+        {"type": "aria_label", "value": "Search"},
+        {"type": "css", "value": "textarea[name='q'], input[name='q']"}
+      ],
+      "verified": false,
+      "last_verified": null
+    },
+    "search_button": {
+      "description": "Google Search submission button",
+      "strategies": [
+        {"type": "role", "role": "button", "name": "Google Search"},
+        {"type": "aria_label", "value": "Google Search"},
+        {"type": "css", "value": "input[name='btnK']"}
+      ],
+      "verified": false,
+      "last_verified": null
+    }
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "brother": {
+    "canonical": "brother",
+    "description": "brother",
+    "terms": [
+      "brother",
+      "bro",
+      "my brother"
+    ]
+  },
+  "elder_brother": {
+    "canonical": "brother",
+    "description": "elder brother",
+    "terms": [
+      "annaya",
+      "anna",
+      "elder brother"
+    ]
+  },
+  "younger_brother": {
+    "canonical": "brother",
+    "description": "younger brother",
+    "terms": [
+      "tammudu",
+      "thammudu",
+      "younger brother"
+    ]
+  },
+  "sister": {
+    "canonical": "sister",
+    "description": "sister",
+    "terms": [
+      "sister",
+      "sis",
+      "my sister"
+    ]
+  },
+  "elder_sister": {
+    "canonical": "sister",
+    "description": "elder sister",
+    "terms": [
+      "akka",
+      "elder sister"
+    ]
+  },
+  "younger_sister": {
+    "canonical": "sister",
+    "description": "younger sister",
+    "terms": [
+      "chelli",
+      "cheliya",
+      "younger sister"
+    ]
+  },
+  "mother": {
+    "canonical": "mother",
+    "description": "mother",
+    "terms": [
+      "mother",
+      "mom",
+      "mummy",
+      "amma",
+      "my mother",
+      "my mom"
+    ]
+  },
+  "father": {
+    "canonical": "father",
+    "description": "father",
+    "terms": [
+      "father",
+      "dad",
+      "daddy",
+      "nanna",
+      "my father",
+      "my dad"
+    ]
+  },
+  "uncle": {
+    "canonical": "uncle",
+    "description": "uncle / mama",
+    "terms": [
+      "mama",
+      "mamahia",
+      "mamaya",
+      "mavayya",
+      "mamaiah",
+      "mamayya",
+      "uncle",
+      "my mama",
+      "my uncle"
+    ]
+  }
+}

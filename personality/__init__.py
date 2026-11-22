@@ -1,0 +1,1 @@
+# Initialize personality module

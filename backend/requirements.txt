@@ -1,0 +1,50 @@
+# Install torch first:
+# pip install torch==2.5.1+cpu torchaudio==2.5.1+cpu --index-url https://download.pytorch.org/whl/cpu
+# Then: pip install -r requirements.txt (torch already installed)
+
+# Core voice pipeline
+faster-whisper>=1.0.0
+sounddevice>=0.4.6
+soundfile>=0.12.1
+numpy>=1.24.0
+scipy>=1.11.0          # audio resampling in WebSocket voice endpoint
+
+# LLM
+ollama>=0.3.0
+
+# TTS (use coqui-tts NOT TTS==0.22.0 — see pitfall #1)
+# torch<2.6 required — see pitfall #2 (XTTS weights_only issue)
+torch==2.5.1+cpu
+torchaudio==2.5.1+cpu
+coqui-tts>=0.25.0
+
+# Config
+python-dotenv>=1.0.0
+
+# Phase 3 – wake word
+openwakeword>=0.6.0
+
+# Phase 5 – API server
+fastapi>=0.111.0
+uvicorn[standard]>=0.30.0
+websockets>=12.0
+pydantic>=2.0.0
+httpx>=0.27.0           # async HTTP client (used in tests + future MCP calls)
+
+# Phase 6 – long-term memory (SQLite + ChromaDB vector search)
+# SQLite is bundled with Python — no extra install needed.
+chromadb>=0.5.0         # local vector DB (runs fully offline)
+sentence-transformers>=3.0.0   # nomic-embed-text / all-MiniLM for embeddings
+
+# Utilities
+loguru>=0.7.0
+
+# Phase 6B – Proactive Reminders + Telugu TTS
+edge-tts>=6.0.0            # Microsoft Edge Neural TTS (Telugu te-IN-MohanNeural)
+# Note: ReminderScheduler uses stdlib threading — no apscheduler needed.
+
+# Phase 6A – Windows Desktop Client (install separately when building UI)
+# PyQt6>=6.7.0
+
+# Phase 3B – Browser and Desktop Foundation
+playwright==1.63.0

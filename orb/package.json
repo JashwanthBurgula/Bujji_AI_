@@ -1,0 +1,14 @@
+{
+  "name": "bujji-orb",
+  "version": "1.0.0",
+  "description": "Bujji AI Siri-Style Animated Orb Overlay",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "author": "Jashwanth",
+  "license": "ISC",
+  "devDependencies": {
+    "electron": "^45.2.3"
+  }
+}

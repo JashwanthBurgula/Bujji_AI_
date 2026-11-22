@@ -1,0 +1,37 @@
+{
+  "site": "chatgpt",
+  "version": "1.0.0",
+  "description": "ChatGPT element selector configurations (UNVERIFIED baseline)",
+  "elements": {
+    "prompt_input": {
+      "description": "Main prompt textarea or contenteditable element",
+      "strategies": [
+        {"type": "role", "role": "textbox", "name": "Message ChatGPT"},
+        {"type": "aria_label", "value": "Message ChatGPT"},
+        {"type": "css", "value": "#prompt-textarea, textarea[placeholder*='Message']"}
+      ],
+      "verified": false,
+      "last_verified": null
+    },
+    "send_button": {
+      "description": "Submit prompt button",
+      "strategies": [
+        {"type": "role", "role": "button", "name": "Send prompt"},
+        {"type": "aria_label", "value": "Send prompt"},
+        {"type": "css", "value": "button[data-testid='send-button'], button[aria-label='Send prompt']"}
+      ],
+      "verified": false,
+      "last_verified": null
+    },
+    "new_chat_button": {
+      "description": "Start new chat button",
+      "strategies": [
+        {"type": "role", "role": "link", "name": "New chat"},
+        {"type": "aria_label", "value": "New chat"},
+        {"type": "css", "value": "a[href='/'], nav button[aria-label*='New chat']"}
+      ],
+      "verified": false,
+      "last_verified": null
+    }
+  }
+}

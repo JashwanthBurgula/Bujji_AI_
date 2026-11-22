@@ -1,0 +1,1 @@
+# Initialize automation module

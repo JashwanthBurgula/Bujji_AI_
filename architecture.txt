@@ -1,0 +1,678 @@
+BUJJI
+Personal AI Operating System (PAIOS)
+
+Version: 1.0
+
+Owner: Jashwanth Burgula
+
+Project Codename: BUJJI
+
+Table of Contents
+Vision
+Mission
+Goals
+Core Principles
+System Overview
+High-Level Architecture
+Technology Stack
+Folder Structure
+AI Pipeline
+Wake Word System
+Voice Processing
+Memory System
+Personality Engine
+LLM Engine
+Tool Execution
+Computer Control
+Android Integration
+Knowledge System
+Planning Engine
+Learning Engine
+Emotion Layer
+Security
+Configuration
+Logging
+Performance
+Testing
+Deployment
+Future Roadmap
+1. Vision
+Goal
+
+Build the world's most advanced local-first personal AI assistant.
+
+Unlike Alexa, Siri, or Google Assistant, Bujji should become a lifelong digital companion that continuously learns, remembers, plans, assists, and acts on behalf of its owner while prioritizing privacy.
+
+2. Mission
+
+Bujji should:
+
+remember everything important
+forget unimportant information
+learn continuously
+automate repetitive work
+understand natural conversation
+perform computer tasks
+control connected devices
+assist in work and study
+become more intelligent over time
+run primarily on local hardware
+3. Design Philosophy
+Privacy First
+
+All personal data remains local whenever possible.
+
+Offline First
+
+Internet is optional.
+
+Core capabilities must continue working offline.
+
+Modular
+
+Every subsystem should be replaceable without affecting the others.
+
+Examples:
+
+Whisper → another STT
+XTTS → another TTS
+Ollama → another LLM
+PostgreSQL → another database
+Human-like
+
+The assistant should behave naturally rather than as a command interpreter.
+
+4. System Architecture
+                 User
+
+                   │
+
+          Wake Word Engine
+
+                   │
+
+         Voice Activity Detection
+
+                   │
+
+          Speech-to-Text (Whisper)
+
+                   │
+
+          Intent Understanding
+
+                   │
+
+        Memory Retrieval Engine
+
+                   │
+
+        Context Construction
+
+                   │
+
+        Local Large Language Model
+
+                   │
+
+         Response Planner
+
+          ├── Memory
+
+          ├── Tools
+
+          ├── Browser
+
+          ├── Files
+
+          ├── Calendar
+
+          ├── Notes
+
+          ├── Automation
+
+          └── Knowledge
+
+                   │
+
+       Tool Execution Engine
+
+                   │
+
+      Text-to-Speech (XTTS)
+
+                   │
+
+               User
+5. Core Components
+Wake Word Engine
+
+Responsibilities:
+
+Always listening
+Low CPU usage
+Noise tolerant
+Custom wake word
+False trigger reduction
+Confidence scoring
+Cooldown
+Speaker verification
+
+Possible stack:
+
+openWakeWord
+Silero VAD
+ONNX Runtime
+Voice Processing
+
+Input
+
+↓
+
+Noise suppression
+
+↓
+
+Voice activity detection
+
+↓
+
+Wake word
+
+↓
+
+Speech recording
+
+↓
+
+Whisper transcription
+
+↓
+
+Intent parser
+
+↓
+
+Conversation manager
+
+6. Memory Architecture
+Session Memory
+
+Temporary memory.
+
+Lives only during the conversation.
+
+Stores:
+
+recent questions
+context
+temporary variables
+Long-term Memory
+
+Persistent PostgreSQL storage.
+
+Categories:
+
+Facts
+
+Preferences
+
+Relationships
+
+Goals
+
+Projects
+
+Events
+
+Schedules
+
+Skills
+
+Locations
+
+Important conversations
+
+Semantic Memory
+
+Uses embeddings.
+
+Purpose:
+
+Instead of exact matching
+
+Favourite color
+
+Bujji understands
+
+What colour do I like?
+
+Technology:
+
+ChromaDB
+
+or
+
+pgvector
+
+Embedding Model
+
+nomic-embed-text
+
+Episodic Memory
+
+Stores experiences.
+
+Example
+
+Yesterday we fixed PostgreSQL.
+Procedural Memory
+
+Stores workflows.
+
+Example
+
+Every morning
+
+↓
+
+Check emails
+
+↓
+
+Read calendar
+
+↓
+
+Summarize priorities
+7. Personality Engine
+
+Permanent personality.
+
+Traits:
+
+Friendly
+
+Calm
+
+Helpful
+
+Patient
+
+Honest
+
+Respectful
+
+Professional
+
+Funny when appropriate
+
+Never rude
+
+Never robotic
+
+8. Knowledge Engine
+
+Three sources
+
+Local documents
+
+↓
+
+Internet
+
+↓
+
+Memory
+
+Knowledge priority
+
+Memory
+
+↓
+
+Documents
+
+↓
+
+Internet
+
+9. Tool Engine
+
+Capabilities
+
+Open applications
+
+Close applications
+
+Read files
+
+Write files
+
+Search folders
+
+Control browser
+
+Use APIs
+
+Git
+
+Docker
+
+VS Code
+
+Terminal
+
+Python
+
+Email
+
+Calendar
+
+Notes
+
+WhatsApp
+
+Phone
+
+Camera
+
+Microphone
+
+Clipboard
+
+Screenshot
+
+OCR
+
+PDF
+
+Excel
+
+PowerPoint
+
+Word
+
+10. Computer Control
+
+Should operate Windows naturally.
+
+Examples
+
+Open Chrome
+
+↓
+
+Search Google
+
+↓
+
+Download file
+
+↓
+
+Organize Downloads
+
+↓
+
+Rename files
+
+↓
+
+Create folders
+
+↓
+
+Install software
+
+↓
+
+Execute Python
+
+↓
+
+Restart services
+
+11. Android Companion
+
+Capabilities
+
+Call management
+
+SMS
+
+WhatsApp notifications
+
+Location
+
+Battery
+
+Contacts
+
+Calendar
+
+Camera
+
+Microphone
+
+File transfer
+
+Clipboard sync
+
+Notifications
+
+Voice relay
+
+12. AI Brain
+
+Primary
+
+Local LLM
+
+↓
+
+DeepSeek
+
+Qwen
+
+Llama
+
+Fallback
+
+Cloud APIs
+
+(OpenAI, Gemini, Claude)
+
+Only when required.
+
+13. Planner
+
+Instead of directly answering
+
+Bujji thinks.
+
+Example
+
+User
+
+↓
+
+Goal detection
+
+↓
+
+Task decomposition
+
+↓
+
+Tool selection
+
+↓
+
+Execution
+
+↓
+
+Verification
+
+↓
+
+Response
+14. Automation Engine
+
+Examples
+
+Morning Briefing
+
+Daily Summary
+
+Meeting Reminder
+
+Study Planner
+
+Gym Schedule
+
+Finance Tracker
+
+Birthday Reminder
+
+Expense Summary
+
+Automatic Backup
+
+15. Learning Engine
+
+Bujji continuously improves.
+
+Learns:
+
+Voice
+
+Habits
+
+Schedule
+
+Writing style
+
+Coding style
+
+Frequently used commands
+
+Preferred apps
+
+Preferred websites
+
+Routine
+
+16. Security
+
+Encrypted database
+
+Encrypted memories
+
+Authentication
+
+Voice verification
+
+Device authorization
+
+Permission system
+
+Audit logs
+
+Emergency shutdown
+
+Offline mode
+
+17. Logging
+
+Everything should be logged.
+
+Voice
+
+Memory
+
+LLM
+
+Latency
+
+Errors
+
+Tool execution
+
+Wake word
+
+Resource usage
+
+18. Folder Structure
+Bujji/
+│
+├── backend/
+├── frontend/
+├── mobile/
+├── wakeword/
+├── speech/
+├── memory/
+├── llm/
+├── planner/
+├── personality/
+├── tools/
+├── automation/
+├── integrations/
+├── database/
+├── config/
+├── logs/
+├── cache/
+├── models/
+├── docs/
+├── tests/
+├── scripts/
+├── docker/
+└── deployment/
+19. Development Rules
+Never break working features.
+Backward compatibility is mandatory.
+Every module must be independently testable.
+No hardcoded paths.
+All configuration in .env.
+Every feature must include logging.
+Every API must have documentation.
+Unit tests are required for new modules.
+Prefer local AI over cloud AI.
+Optimize for maintainability and modularity.
+20. Long-Term Roadmap
+Phase 1 — Foundation
+Voice input/output
+Local LLM
+Persistent memory
+Wake word
+Configuration system
+Phase 2 — Intelligence
+Semantic memory
+Planning engine
+Tool execution
+Knowledge retrieval
+Automation
+Phase 3 — Productivity
+Email
+Calendar
+Coding assistant
+File management
+Browser automation
+Phase 4 — Mobile Ecosystem
+Android companion
+Notifications
+Calls
+SMS
+Cross-device synchronization
+Phase 5 — Home Integration
+Smart devices
+IoT
+Home automation
+Security monitoring
+Phase 6 — Autonomous Assistant
+Long-term goal management
+Project planning
+Self-improvement
+Proactive assistance
+Personalized recommendations

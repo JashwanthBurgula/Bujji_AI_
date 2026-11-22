@@ -1,0 +1,46 @@
+{
+  "site": "whatsapp_web",
+  "version": "1.0.0",
+  "description": "WhatsApp Web element selector configurations (UNVERIFIED baseline)",
+  "elements": {
+    "search_input": {
+      "description": "Search chat or start new chat input field",
+      "strategies": [
+        {"type": "role", "role": "textbox", "name": "Search input textbox"},
+        {"type": "aria_label", "value": "Search or start new chat"},
+        {"type": "css", "value": "div[contenteditable='true'][data-tab='3']"}
+      ],
+      "verified": false,
+      "last_verified": null
+    },
+    "chat_list": {
+      "description": "Side pane conversation list",
+      "strategies": [
+        {"type": "role", "role": "grid", "name": "Chat list"},
+        {"type": "css", "value": "#pane-side"}
+      ],
+      "verified": false,
+      "last_verified": null
+    },
+    "message_composer": {
+      "description": "Active conversation message input",
+      "strategies": [
+        {"type": "role", "role": "textbox", "name": "Type a message"},
+        {"type": "aria_label", "value": "Type a message"},
+        {"type": "css", "value": "footer div[contenteditable='true']"}
+      ],
+      "verified": false,
+      "last_verified": null
+    },
+    "send_button": {
+      "description": "Send message button",
+      "strategies": [
+        {"type": "role", "role": "button", "name": "Send"},
+        {"type": "aria_label", "value": "Send"},
+        {"type": "css", "value": "span[data-icon='send'], button[aria-label='Send']"}
+      ],
+      "verified": false,
+      "last_verified": null
+    }
+  }
+}

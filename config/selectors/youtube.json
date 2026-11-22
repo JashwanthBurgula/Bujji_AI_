@@ -1,0 +1,37 @@
+{
+  "site": "youtube",
+  "version": "1.0.0",
+  "description": "YouTube element selector configurations (UNVERIFIED baseline)",
+  "elements": {
+    "search_input": {
+      "description": "YouTube search input box",
+      "strategies": [
+        {"type": "role", "role": "combobox", "name": "Search"},
+        {"type": "aria_label", "value": "Search"},
+        {"type": "css", "value": "input#search, input[name='search_query']"}
+      ],
+      "verified": false,
+      "last_verified": null
+    },
+    "search_button": {
+      "description": "Execute search button",
+      "strategies": [
+        {"type": "role", "role": "button", "name": "Search"},
+        {"type": "aria_label", "value": "Search"},
+        {"type": "css", "value": "button#search-icon-legacy"}
+      ],
+      "verified": false,
+      "last_verified": null
+    },
+    "play_button": {
+      "description": "Video player play / pause button",
+      "strategies": [
+        {"type": "role", "role": "button", "name": "Play"},
+        {"type": "aria_label", "value": "Play (k)"},
+        {"type": "css", "value": "button.ytp-play-button"}
+      ],
+      "verified": false,
+      "last_verified": null
+    }
+  }
+}
