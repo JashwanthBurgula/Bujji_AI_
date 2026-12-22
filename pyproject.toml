@@ -1,0 +1,34 @@
+[project]
+name = "bujji-ai"
+version = "2.0.0"
+description = "Local-first, voice-operated personal AI assistant for Windows (English + Telugu)"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+exclude = [
+    ".git",
+    "__pycache__",
+    "backend/venv",
+    "orb",
+    "vscode-extension",
+    "api",
+    "core",
+    "database",
+    "frontend",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = [
+    "E501",  # line length handled conservatively; long bilingual/regex strings exist
+    "E402",  # backend/run.py and tests adjust sys.path before local imports
+    "F401",  # re-exports and optional dependency probe imports
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"

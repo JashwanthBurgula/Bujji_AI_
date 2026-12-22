@@ -9,7 +9,7 @@ No PostgreSQL, no asyncio, no external dependencies beyond LongTermMemory.
 from __future__ import annotations
 import logging
 import os
-from typing import Optional, List, Dict
+from typing import Any, Dict, List, Optional
 from memory.long_term import LongTermMemory
 
 logger = logging.getLogger("bujji.memory.service")
@@ -34,7 +34,7 @@ class MemoryService:
     The llm parameter enables LLM-powered extraction (Phase 4).
     """
 
-    def __init__(self, user_id: Optional[str] = None, llm=None, **kwargs):
+    def __init__(self, user_id: Optional[str] = None, llm: Any = None, **kwargs: Any) -> None:
         self.user_id = user_id or _resolve_user_id()
         self._ltm = LongTermMemory(user_id=self.user_id, llm=llm)
 
@@ -52,7 +52,7 @@ class MemoryService:
     def load_context(self, user_text: str, max_memories: int = 8) -> str:
         return self._ltm.load_context(user_text, max_memories)
 
-    def search_memories(self, query: str, limit: int = 8) -> List[Dict]:
+    def search_memories(self, query: str, limit: int = 8) -> List[Dict[str, Any]]:
         return self._ltm.search_memories(query, limit)
 
     def save_memory(
@@ -67,10 +67,10 @@ class MemoryService:
     def forget_topic(self, topic: str) -> int:
         return self._ltm.forget_topic(topic)
 
-    def get_all_memories(self, category: Optional[str] = None) -> List[Dict]:
+    def get_all_memories(self, category: Optional[str] = None) -> List[Dict[str, Any]]:
         return self._ltm.get_all_memories(category)
 
-    def get_recent_turns(self, limit: int = 20) -> List[Dict]:
+    def get_recent_turns(self, limit: int = 20) -> List[Dict[str, Any]]:
         return self._ltm.get_recent_turns(limit)
 
     def update_session(self, session_id: str) -> None:
@@ -81,7 +81,7 @@ class MemoryService:
 
     # ── Async shim (for legacy context.py / ContextBuilder) ───────────────
 
-    async def hybrid_retrieve(self, query: str = None, limit: int = 10, **kwargs) -> list:
+    async def hybrid_retrieve(self, query: Optional[str] = None, limit: int = 10, **kwargs: Any) -> List[Dict[str, Any]]:
         """Async-compatible wrapper (runs synchronous SQLite search)."""
         return self._ltm.search_memories(query or "", limit=limit)
 

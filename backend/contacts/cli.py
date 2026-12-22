@@ -14,9 +14,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import pathlib
 import sys
 from typing import List, Optional
+
+logger = logging.getLogger("bujji.contacts.cli")
 
 _BACKEND = pathlib.Path(__file__).resolve().parent.parent
 _ROOT = _BACKEND.parent

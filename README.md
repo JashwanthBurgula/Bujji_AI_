@@ -1,5 +1,9 @@
 # Bujji AI
 
+[![CI](https://github.com/JashwanthBurgula/Bujji_AI_/actions/workflows/ci.yml/badge.svg)](https://github.com/JashwanthBurgula/Bujji_AI_/actions/workflows/ci.yml)
+[![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/downloads/release/python-3110/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 **A local-first, voice-operated personal AI assistant for Windows — in English and Telugu.**
 
 Bujji listens, understands, acts on your computer, and speaks back. Common commands (open apps, set alarms, control media, check battery) run through deterministic fast paths that bypass the LLM entirely; open-ended conversation and complex tasks route to a local Ollama model or Google Gemini. A specialist-agent layer handles desktop control, browser workflows, messaging, and coding tasks — with permission tiers and spoken confirmation before external side effects.

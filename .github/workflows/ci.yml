@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-test:
+    runs-on: windows-latest
+    env:
+      BUJJI_TEST_MODE: "1"
+      BUJJI_DISABLE_OS_SCHEDULER: "1"
+      PYTHONUTF8: "1"
+      PYTHONPATH: ${{ github.workspace }};${{ github.workspace }}\backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install CI dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pip install pydantic==2.13.4 pydantic-settings==2.14.2 python-dotenv==1.2.2 `
+            RapidFuzz==3.14.6 google-genai==2.28.0 ollama==0.6.2 requests==2.34.2 `
+            httpx==0.28.1 websockets==16.1.1 fastapi==0.141.1 uvicorn==0.52.1 `
+            psutil==7.2.2 pyperclip==1.11.0 pynput==1.8.2 pywin32==312 pywinauto==0.6.9 `
+            uiautomation==2.0.29 python-docx==1.2.0 numpy==2.4.6 scipy==1.17.1 `
+            edge-tts==7.3.1 soundfile==0.14.0 sounddevice==0.5.5 SQLAlchemy==2.0.51 `
+            PyYAML==6.0.3 loguru==0.7.3 rich==15.0.0 mss==10.2.0
+
+      - name: Smoke check CLI help
+        run: python backend\run.py --help
+
+      - name: Lint core modules with Ruff
+        run: ruff check backend/agents/base.py backend/tools/registry.py backend/memory/service.py backend/security backend/contacts backend/core
+
+      - name: Run unit & mock test suites (skip hardware/live)
+        run: |
+          pytest backend\tests\test_phase1_skeleton.py `
+            backend\tests\test_phase1_unit_and_mock.py `
+            backend\tests\test_phase2_contacts.py `
+            backend\tests\test_contact_resolver.py `
+            backend\tests\test_runtime_gaps.py `
+            backend\tests\test_superpower_fixes.py `
+            backend\tests\test_super_brain.py `
+            backend\tests\test_agent_swarm.py `
+            backend\tests\test_device_actions_fastpath.py `
+            -m "not hardware and not live" -q --tb=short
