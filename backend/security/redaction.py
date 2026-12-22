@@ -18,10 +18,17 @@ BEARER_REGEX = re.compile(r'(Bearer\s+)[A-Za-z0-9\-\._~\+\/]+=*', re.IGNORECASE)
 JWT_REGEX = re.compile(r'\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b')
 GEMINI_KEY_REGEX = re.compile(r'\bAIza[0-9A-Za-z\-_]{35}\b')
 OPENAI_KEY_REGEX = re.compile(r'\bsk-[a-zA-Z0-9_-]{20,}\b')
-PARAM_SECRET_REGEX = re.compile(r'(password|secret|token|api_key|cookie)\s*[:=]\s*([\'"][^\'"]+[\'"]|[^\s,]+)', re.IGNORECASE)
+GROQ_KEY_REGEX = re.compile(r'\bgsk_[a-zA-Z0-9_-]{20,}\b')
+GH_TOKEN_REGEX = re.compile(r'\bghp_[a-zA-Z0-9]{20,}\b')
+PARAM_SECRET_REGEX = re.compile(
+    r'(password|secret|token|api[-_]?key|cookie|x-admin-key)\s*[:=]\s*([\'"][^\'"]+[\'"]|[^\s,&]+)',
+    re.IGNORECASE,
+)
+URL_TEXT_PARAM_REGEX = re.compile(r'([?&]text=)([^&\s\'"]+)', re.IGNORECASE)
 
 # Quoted message bodies
 QUOTED_BODY_REGEX = re.compile(r'(?:message|text|body|prompt)\s*[:=]\s*([\'"])(.*?)\1', re.IGNORECASE)
+INIT_MSG_BODY_REGEX = re.compile(r'(Initiating message to\s+[^:]+:\s*)([\'"])(.*?)\2', re.IGNORECASE)
 
 
 def mask_phone_number(match: re.Match) -> str:
@@ -37,22 +44,28 @@ def redact_text(text: str, level: int = logging.INFO) -> str:
     Applies redaction rules to a string:
     - Phone numbers -> +91 ******<last 2 digits>
     - Secrets / API keys / Tokens -> [REDACTED]
-    - Message bodies at INFO level -> [body masked, len=N]
+    - URL-encoded message text params -> text=[REDACTED]
+    - Message bodies at INFO level -> [message body masked, len=N]
     """
     if not isinstance(text, str):
         text = str(text)
 
-    # 1. Redact phone numbers
+    # 1. Redact URL-encoded message bodies before other patterns
+    text = URL_TEXT_PARAM_REGEX.sub(r'\1[REDACTED]', text)
+
+    # 2. Redact phone numbers
     text = PHONE_REGEX.sub(mask_phone_number, text)
 
-    # 2. Redact secrets
+    # 3. Redact secrets
     text = BEARER_REGEX.sub(r'\1[REDACTED]', text)
     text = JWT_REGEX.sub('[JWT_TOKEN_REDACTED]', text)
     text = GEMINI_KEY_REGEX.sub('[API_KEY_REDACTED]', text)
     text = OPENAI_KEY_REGEX.sub('[API_KEY_REDACTED]', text)
+    text = GROQ_KEY_REGEX.sub('[API_KEY_REDACTED]', text)
+    text = GH_TOKEN_REGEX.sub('[API_KEY_REDACTED]', text)
     text = PARAM_SECRET_REGEX.sub(r'\1=[REDACTED]', text)
 
-    # 3. Message body exclusion at INFO level (or higher, unless DEBUG)
+    # 4. Message body exclusion at INFO level (or higher, unless DEBUG)
     if level >= logging.INFO:
         def mask_body(m: re.Match) -> str:
             content = m.group(2)
@@ -60,7 +73,12 @@ def redact_text(text: str, level: int = logging.INFO) -> str:
             quote = m.group(1)
             return f"{prefix}{quote}[message body masked, len={len(content)}]{quote}"
 
+        def mask_init_body(m: re.Match) -> str:
+            prefix, quote, content = m.group(1), m.group(2), m.group(3)
+            return f"{prefix}{quote}[message body masked, len={len(content)}]{quote}"
+
         text = QUOTED_BODY_REGEX.sub(mask_body, text)
+        text = INIT_MSG_BODY_REGEX.sub(mask_init_body, text)
 
     return text
 

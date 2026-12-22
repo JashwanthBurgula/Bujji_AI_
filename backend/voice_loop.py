@@ -83,13 +83,20 @@ from database.session  import AsyncSessionLocal     # shim: returns NullSession 
 from memory.service    import MemoryService         # shim: delegates to LongTermMemory
 from uuid import uuid4
 # ── Logging ────────────────────────────────────────────────────────────────
+from security.redaction import PIIRedactionFilter
+
+_log_handlers = [
+    logging.StreamHandler(sys.stdout),
+    logging.FileHandler(str(env_setup.LOGS_DIR / "bujji.log"), encoding="utf-8"),
+]
+_pii_filter = PIIRedactionFilter()
+for _h in _log_handlers:
+    _h.addFilter(_pii_filter)
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    handlers=[
-        logging.StreamHandler(sys.stdout),
-        logging.FileHandler(str(env_setup.LOGS_DIR / "bujji.log"), encoding="utf-8"),
-    ],
+    handlers=_log_handlers,
 )
 logger = logging.getLogger("voice_loop")
 # ── Banners ─────────────────────────────────────────────────────────────────

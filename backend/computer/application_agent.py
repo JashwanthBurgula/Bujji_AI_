@@ -20,6 +20,7 @@ import env_setup
 from actions.app_launcher import launch_app
 from computer.windows_agent import windows_agent
 from contacts.contact_resolver import contact_resolver
+from contacts.models import mask_phone_number
 
 logger = logging.getLogger("bujji.computer.app")
 
@@ -112,7 +113,7 @@ class ApplicationAgent:
             if len(digits) == 10:
                 digits = "91" + digits
             if not is_dummy_phone_number(digits):
-                logger.info("[WhatsAppAgent] Detected direct phone number: %s", digits)
+                logger.info("[WhatsAppAgent] Detected direct phone number: %s", mask_phone_number(digits))
                 encoded = urllib.parse.quote(prefilled_text) if prefilled_text else ""
                 uri = f"whatsapp://send?phone={digits}&text={encoded}" if encoded else f"whatsapp://send?phone={digits}"
                 launch_app(uri)
@@ -123,12 +124,15 @@ class ApplicationAgent:
                     if wa_win:
                         break
                     time.sleep(0.2)
-                if wa_win and wa_win.get("hwnd"):
+                if not wa_win:
+                    logger.warning("[WhatsAppAgent] WhatsApp window did not appear for direct phone launch.")
+                    return False, digits, digits
+                if wa_win.get("hwnd"):
                     windows_agent.focus_window(wa_win["hwnd"])
                 else:
                     windows_agent.focus_window("WhatsApp")
                 time.sleep(0.4)
-                return (wa_win is not None or True), digits, digits
+                return True, digits, digits
 
         # 2. Check if contact is known in contact_resolver (ignore placeholder/dummy phone numbers!)
         res = contact_resolver.resolve(raw_recip)
@@ -136,7 +140,7 @@ class ApplicationAgent:
             contact_name = res.contact.canonical_name
             phone = res.contact.phone or ""
             if is_dummy_phone_number(phone):
-                logger.info("[WhatsAppAgent] Ignoring dummy phone %r for %r; using UIA contact search", phone, contact_name)
+                logger.info("[WhatsAppAgent] Ignoring dummy phone %s for %r; using UIA contact search", mask_phone_number(phone), contact_name)
                 phone = ""
         else:
             contact_name = raw_recip
@@ -147,18 +151,23 @@ class ApplicationAgent:
         if digits_phone and len(digits_phone) >= 10 and not is_dummy_phone_number(digits_phone):
             encoded = urllib.parse.quote(prefilled_text) if prefilled_text else ""
             uri = f"whatsapp://send?phone={digits_phone}&text={encoded}" if encoded else f"whatsapp://send?phone={digits_phone}"
-            logger.info("[WhatsAppAgent] Protocol launch: %s", uri)
+            logger.info("[WhatsAppAgent] Protocol launch to %s (prefilled=%s)", mask_phone_number(digits_phone), bool(prefilled_text))
             launch_app(uri)
             deadline = time.time() + 3.5
+            found_win = None
             while time.time() < deadline:
-                if windows_agent.find_window("WhatsApp"):
+                found_win = windows_agent.find_window("WhatsApp")
+                if found_win:
                     break
                 time.sleep(0.2)
+            if not found_win:
+                logger.warning("[WhatsAppAgent] WhatsApp window did not appear after protocol launch.")
+                return False, contact_name, digits_phone
             windows_agent.focus_window("WhatsApp")
             time.sleep(0.4)
             return True, contact_name, digits_phone
 
-        # 3. Universal address book search in WhatsApp Desktop UI
+        # 3. Universal address book search in WhatsApp Desktop UI (fail-closed: header MUST verify)
         logger.info("[WhatsAppAgent] Opening WhatsApp Desktop to search contact: %r", contact_name)
         wa_win = self._ensure_whatsapp_foreground(timeout_s=5.0)
         if not wa_win:
@@ -166,9 +175,7 @@ class ApplicationAgent:
             return False, contact_name, ""
 
         # Try UIA-guided search & mandatory chat header verification via real DesktopUiaDriver API
-        uia_opened = False
         uia_verified = False
-        uia_window_seen = False
         try:
             from calls.desktop_uia_driver import DesktopUiaDriver
             from calls.verifier import CallVerifier
@@ -176,40 +183,20 @@ class ApplicationAgent:
             verifier = CallVerifier(contact_name=contact_name, call_type="message")
             wa_ctrl = driver._find_whatsapp_window()
             if wa_ctrl is not None:
-                uia_window_seen = True
                 driver._dismiss_any_modal_dialogs(wa_ctrl)
                 if driver._open_chat(verifier, contact_name, phone=None):
                     hdr_ok, _ = driver.verify_chat_header(verifier, wa_ctrl, contact_name, timeout=3.0)
-                    composer_ctrl = driver.find_message_composer(wa_ctrl)
-                    if hdr_ok or composer_ctrl is not None:
-                        uia_opened = True
+                    if hdr_ok:
                         uia_verified = True
                     else:
-                        logger.warning("[WhatsAppAgent] Search did not open verified chat for %r; clearing search.", contact_name)
+                        logger.warning("[WhatsAppAgent] Chat header did not match %r; aborting without sending.", contact_name)
                         windows_agent.press_key("escape")
                         return False, contact_name, digits_phone
         except Exception as e_uia:
-            logger.debug("[WhatsAppAgent] UIA search fallback note: %s", e_uia)
+            logger.warning("[WhatsAppAgent] UIA chat verification unavailable: %s", e_uia)
 
-        if not uia_opened and not uia_window_seen:
-            # Non-UIA fallback (e.g. minimized/headless fallback): Ctrl+F search
-            windows_agent.hotkey("ctrl", "f")
-            time.sleep(0.2)
-            windows_agent.hotkey("ctrl", "a")
-            windows_agent.press_key("backspace")
-            time.sleep(0.08)
-            try:
-                import pyperclip
-                pyperclip.copy(contact_name)
-                windows_agent.hotkey("ctrl", "v")
-            except Exception:
-                windows_agent.type_text(contact_name)
-            time.sleep(0.7)
-            windows_agent.press_key("down")
-            time.sleep(0.15)
-            windows_agent.press_key("enter")
-            time.sleep(0.4)
-        elif not uia_verified and uia_window_seen:
+        if not uia_verified:
+            logger.warning("[WhatsAppAgent] Refusing blind keyboard send for %r because chat could not be verified.", contact_name)
             windows_agent.press_key("escape")
             return False, contact_name, digits_phone
 
@@ -348,7 +335,7 @@ class ApplicationAgent:
         if not clean_msg or clean_msg.lower() in ("message", "a message", "the message"):
             clean_msg = "Hello"
 
-        logger.info("[WhatsAppAgent] Initiating message to %r: %r", recipient_query, clean_msg)
+        logger.info("[WhatsAppAgent] Initiating message to %r (len=%d)", recipient_query, len(clean_msg))
         # Do NOT prefill ?text= AND paste via clipboard (prevents duplicate double-send!)
         ok, contact_name, digits_phone = self._open_whatsapp_chat(recipient_query, prefilled_text="")
         if not ok:
@@ -356,20 +343,28 @@ class ApplicationAgent:
                 "success": False,
                 "status": "failed",
                 "contact": contact_name,
-                "phone": digits_phone or contact_name,
-                "message": f"I searched WhatsApp for {contact_name}, but couldn't open their chat.",
+                "phone": mask_phone_number(digits_phone) if digits_phone else contact_name,
+                "message": f"I couldn't verify the WhatsApp chat for {contact_name}, so I didn't send the message.",
                 "verified": False,
             }
 
-        # Focus chat message composer explicitly via DesktopUiaDriver & guard against typing into Search!
+        # Verify focused window/chat header matches intended recipient & composer is focused before pressing Enter!
         composer_focused = False
+        chat_verified = False
         search_trapped = False
+        uia_window_seen = False
         try:
             from calls.desktop_uia_driver import DesktopUiaDriver
+            from calls.verifier import CallVerifier
             driver = DesktopUiaDriver()
             wa_ctrl = driver._find_whatsapp_window()
             if wa_ctrl is not None:
+                uia_window_seen = True
                 driver._dismiss_any_modal_dialogs(wa_ctrl)
+                verifier = CallVerifier(contact_name=contact_name, call_type="message")
+                if hasattr(driver, "verify_chat_header"):
+                    hdr_ok, _ = driver.verify_chat_header(verifier, wa_ctrl, contact_name, timeout=2.0)
+                    chat_verified = bool(hdr_ok)
                 composer = driver.find_message_composer(wa_ctrl)
                 if composer is not None:
                     composer.Click()
@@ -377,8 +372,8 @@ class ApplicationAgent:
                     time.sleep(0.1)
                 if not composer_focused and driver.is_search_box_focused():
                     search_trapped = True
-        except Exception:
-            pass
+        except Exception as e_verify:
+            logger.warning("[WhatsAppAgent] Pre-send UIA verification error: %s", e_verify)
 
         if search_trapped:
             logger.error("[WhatsAppAgent] Aborting send for %r: focus remained inside WhatsApp Search box!", contact_name)
@@ -387,8 +382,37 @@ class ApplicationAgent:
                 "success": False,
                 "status": "failed",
                 "contact": contact_name,
-                "phone": digits_phone or contact_name,
+                "phone": mask_phone_number(digits_phone) if digits_phone else contact_name,
                 "message": f"I couldn't select the chat for {contact_name}, so I didn't send the message.",
+                "verified": False,
+            }
+
+        # If UIA observed WhatsApp, require BOTH verified header and focused composer before pressing Enter.
+        if uia_window_seen and (not chat_verified or not composer_focused):
+            logger.error(
+                "[WhatsAppAgent] Aborting blind send for %r (header_verified=%s, composer_focused=%s).",
+                contact_name,
+                chat_verified,
+                composer_focused,
+            )
+            return {
+                "success": False,
+                "status": "failed",
+                "contact": contact_name,
+                "phone": mask_phone_number(digits_phone) if digits_phone else contact_name,
+                "message": f"I couldn't confirm the active chat for {contact_name}, so I stopped before sending.",
+                "verified": False,
+            }
+
+        # Without a UIA window, only allow explicit direct phone-protocol launches where WhatsApp is visible.
+        if not uia_window_seen and not digits_phone:
+            logger.error("[WhatsAppAgent] Aborting send for %r: WhatsApp UIA window not verified.", contact_name)
+            return {
+                "success": False,
+                "status": "failed",
+                "contact": contact_name,
+                "phone": contact_name,
+                "message": f"I couldn't verify the WhatsApp window for {contact_name}, so I didn't send the message.",
                 "verified": False,
             }
 
@@ -407,18 +431,22 @@ class ApplicationAgent:
 
         # Send message
         windows_agent.press_key("enter")
-        logger.info("[WhatsAppAgent] Dispatched Enter key to send message to %r", contact_name)
+        logger.info("[WhatsAppAgent] Dispatched Enter key to send message to %r (len=%d)", contact_name, len(clean_msg))
 
         time.sleep(0.3)
         is_active = windows_agent.find_window("WhatsApp") is not None
+        is_verified = bool(is_active and chat_verified)
 
         return {
             "success": bool(is_active),
-            "status": "sent" if is_active else "unverified",
+            "status": "sent" if is_verified else ("sent_unverified" if is_active else "unverified"),
             "contact": contact_name,
-            "phone": digits_phone or contact_name,
-            "message": f"Message sent to {contact_name}." if is_active else f"Could not confirm WhatsApp message to {contact_name}.",
-            "verified": bool(is_active),
+            "phone": mask_phone_number(digits_phone) if digits_phone else contact_name,
+            "message": f"Message sent to {contact_name}." if is_verified else (
+                f"Sent to {contact_name}, though delivery wasn't fully verified." if is_active
+                else f"Could not confirm WhatsApp message to {contact_name}."
+            ),
+            "verified": is_verified,
         }
 
     def make_whatsapp_call(self, recipient_query: str, call_type: str = "voice") -> Dict[str, Any]:

@@ -174,12 +174,27 @@ def test_pii_redaction_phone_numbers_and_secrets():
     assert "+919876543210" not in redacted
     assert "+91 ******10" in redacted
 
-    # Secret masking: Bearer token, Gemini key, password
-    secret_text = "Authorization: Bearer my_secret_token_abc123 password='secret_pwd_456'"
+    # Secret masking: Bearer token, Gemini key, Groq key, GH token, password
+    secret_text = (
+        "Authorization: Bearer my_secret_token_abc123 "
+        "password='secret_pwd_456' "
+        "api-key=abcdef123456 "
+        "gsk_1234567890abcdefghij12345 "
+        "ghp_1234567890abcdefghij12345"
+    )
     redacted_sec = redact_text(secret_text)
     assert "my_secret_token_abc123" not in redacted_sec
     assert "secret_pwd_456" not in redacted_sec
+    assert "abcdef123456" not in redacted_sec
+    assert "gsk_1234567890abcdefghij12345" not in redacted_sec
+    assert "ghp_1234567890abcdefghij12345" not in redacted_sec
     assert "[REDACTED]" in redacted_sec
+
+    # URL-encoded message text masking
+    uri_log = "Launching whatsapp://send?phone=+919876543210&text=Secret%20Hello"
+    redacted_uri = redact_text(uri_log)
+    assert "Secret%20Hello" not in redacted_uri
+    assert "text=[REDACTED]" in redacted_uri
 
 
 def test_pii_redaction_message_body_at_info_level():

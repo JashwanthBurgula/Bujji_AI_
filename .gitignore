@@ -17,7 +17,9 @@ env/
 # Environment variables
 # =========================
 .env
-.env*
+.env.*
+!.env.example
+!backend/.env.example
 
 
 # =========================
@@ -75,7 +77,9 @@ database/chroma/
 # =========================
 # Personal & contacts data
 # =========================
+*contacts.json
 Bujji/contacts.json
+data/contacts.json
 Bujji/knowledge_graph.json
 Bujji/preferences.json
 
@@ -119,6 +123,8 @@ Bujji/models/whisper/.locks/
 # Node
 node_modules/
 vscode-extension/node_modules/
+vscode-extension/out/
+*.js.map
 *.vsix
 
 # Models

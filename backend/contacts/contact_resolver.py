@@ -501,7 +501,7 @@ class ContactResolver:
             if alias and alias not in existing.aliases:
                 existing.aliases.append(alias)
             self._save()
-            logger.info("[ContactResolver] Updated learned phone for %r -> %s", existing.canonical_name, e164_phone)
+            logger.info("[ContactResolver] Updated learned phone for %r -> %s", existing.canonical_name, mask_phone_number(e164_phone))
             return True
         else:
             from contacts.models import Contact
@@ -512,7 +512,7 @@ class ContactResolver:
                 first_seen_at=time.time(),
             )
             self.add_contact(new_contact)
-            logger.info("[ContactResolver] Learned new contact %r with phone %s", name_clean, e164_phone)
+            logger.info("[ContactResolver] Learned new contact %r with phone %s", name_clean, mask_phone_number(e164_phone))
             return True
 
     def delete_contact(self, canonical_name: str) -> bool:

@@ -123,11 +123,32 @@ class TestWhatsAppParsingAndExecutionFixes:
         real_contact = Contact(canonical_name="RealFriend", phone="+919900112233", aliases=[])
         real_res = ResolutionResult(resolved=True, contact=real_contact, status="ok")
 
+        class _FakeComposer:
+            def Click(self):
+                return None
+
+        class _VerifiedPhoneDriver:
+            def _find_whatsapp_window(self):
+                return object()
+
+            def _dismiss_any_modal_dialogs(self, win):
+                return None
+
+            def verify_chat_header(self, verifier, win, contact_name, timeout=2.0):
+                return contact_name == "RealFriend", "ok"
+
+            def find_message_composer(self, win):
+                return _FakeComposer()
+
+            def is_search_box_focused(self):
+                return False
+
         with (
             patch("computer.application_agent.contact_resolver.resolve", return_value=real_res),
             patch("computer.application_agent.launch_app") as mock_launch,
             patch("computer.application_agent.windows_agent.find_window", return_value={"hwnd": 123}),
             patch("computer.application_agent.windows_agent.focus_window"),
+            patch("calls.desktop_uia_driver.DesktopUiaDriver", return_value=_VerifiedPhoneDriver()),
             patch("computer.application_agent.windows_agent.hotkey") as mock_hotkey,
             patch("computer.application_agent.windows_agent.press_key") as mock_press,
             patch("computer.application_agent.time.sleep"),
@@ -141,6 +162,7 @@ class TestWhatsAppParsingAndExecutionFixes:
         mock_hotkey.assert_any_call("ctrl", "v")
         mock_press.assert_any_call("enter")
         assert res["success"] is True
+        assert res["verified"] is True
 
 
 class TestSmartActionFallback:

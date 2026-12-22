@@ -54,14 +54,15 @@ class Settings(BaseSettings):
             return [c for c in self.gemini_excluded_memory_categories if c != "relationships"]
         return list(self.gemini_excluded_memory_categories)
     
-    # --- Database and Auth (Loaded from environment) ---
-    DATABASE_URL: str = 'postgresql+asyncpg://postgres:postgres@localhost:5432/bujji_ai'
-    DATABASE_URL_SYNC: str = 'postgresql://postgres:postgres@localhost:5432/bujji_ai'
-    JWT_SECRET_KEY: str = 'change-this-jwt-secret-in-production'
+    # --- Database and Auth (Retired legacy server paths; loaded from environment only) ---
+    # Leave empty unless explicitly running the legacy PostgreSQL API server.
+    DATABASE_URL: str = ''
+    DATABASE_URL_SYNC: str = ''
+    JWT_SECRET_KEY: str = ''
     JWT_ALGORITHM: str = 'HS256'
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 10080  # 7 days
     JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 30
-    ADMIN_SECRET_KEY: str = 'change-this-admin-key-in-production'  # for creating user accounts
+    ADMIN_SECRET_KEY: str = ''  # required via environment for legacy admin endpoints
     API_HOST: str = '0.0.0.0'
     API_PORT: int = 8000
     ENABLE_LAN_DISCOVERY: bool = True
