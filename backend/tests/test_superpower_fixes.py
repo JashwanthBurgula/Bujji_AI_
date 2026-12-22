@@ -164,6 +164,34 @@ class TestWhatsAppParsingAndExecutionFixes:
         assert res["success"] is True
         assert res["verified"] is True
 
+    @pytest.mark.parametrize("utterance", [
+        "tell me a joke",
+        "Bujji, tell me about Python",
+        "tell us the time",
+        "tell a story",
+        "tell the truth",
+        "tell why the sky is blue",
+    ])
+    def test_conversational_tell_does_not_route_to_whatsapp(self, utterance):
+        from brain.intent_engine import IntentEngine
+        from brain.task_state import TaskType
+
+        task = IntentEngine().parse(utterance)
+        assert task.task_type != TaskType.WHATSAPP_MESSAGE
+
+    def test_tell_recipient_still_routes_to_whatsapp(self):
+        from brain.intent_engine import IntentEngine
+        from brain.task_state import TaskType
+
+        engine = IntentEngine()
+        t1 = engine.parse("tell Ravi hi on WhatsApp")
+        assert t1.task_type == TaskType.WHATSAPP_MESSAGE
+        assert t1.recipient == "Ravi"
+
+        t2 = engine.parse("Bujji, tell my brother Hello")
+        assert t2.task_type == TaskType.WHATSAPP_MESSAGE
+        assert t2.recipient == "my brother"
+
 
 class TestSmartActionFallback:
     def test_qa_does_not_trigger_extra_action_planner(self):

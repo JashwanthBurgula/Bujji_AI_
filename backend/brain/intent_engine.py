@@ -208,14 +208,12 @@ _WHATSAPP_PATTERNS = [
 
     ),
 
-    # 9. tell <recipient> <msg> (on whatsapp)
-
+    # 9. tell <recipient> <msg> (on whatsapp) — exclude pronouns/conversational starters ("tell me a joke", "tell us ...")
     re.compile(
-
-        rf"^(?:bujji[, ]+)?(?:can\s+you\s+|please\s+)?tell\s+(?P<recipient>\w+)\s+(?P<msg>.+?){_WHATSAPP_CHAN}$",
-
+        rf"^(?:bujji[, ]+)?(?:can\s+you\s+|please\s+)?tell\s+"
+        rf"(?!(?:me|us|him|her|them|it|about|more|something|anything|everything|nothing|a|an|the|why|how|what|when|where|who|whether|if|that)\b)"
+        rf"(?P<recipient>\w+)\s+(?P<msg>.+?){_WHATSAPP_CHAN}$",
         re.I,
-
     ),
 
 ]

@@ -33,6 +33,14 @@ class TestRemoteCompanionSecurity:
         assert not detector.is_authorized_caller("Telemarketer")
         assert not detector.is_authorized_caller("")
 
+    def test_authorized_callers_loaded_from_env(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("BUJJI_REMOTE_ALLOWED_NUMBERS", "+919876543210, TrustedCaller")
+        cfg = RemoteCompanionConfig.load(config_path=tmp_path / "missing.json")
+        detector = IncomingCallDetector(config=cfg)
+        assert detector.is_authorized_caller("+91 98765 43210")
+        assert detector.is_authorized_caller("TrustedCaller")
+        assert not detector.is_authorized_caller("RandomStranger")
+
 
 class TestRemoteCallSessionLifecycle:
     @pytest.fixture

@@ -72,16 +72,25 @@ def find_audio_device(name_substring: str, is_output: bool = True) -> Optional[i
     return None
 
 
+def _load_env_allowed_callers() -> List[str]:
+    """Load comma-separated allowed caller identifiers/numbers from BUJJI_REMOTE_ALLOWED_NUMBERS."""
+    raw = os.environ.get("BUJJI_REMOTE_ALLOWED_NUMBERS", "")
+    callers: List[str] = []
+    for item in raw.split(","):
+        cleaned = item.strip()
+        if cleaned:
+            callers.append(cleaned)
+    owner = os.environ.get("OWNER_NAME", "").strip()
+    if owner and owner not in callers:
+        callers.append(owner)
+    return callers
+
+
 @dataclass
 class RemoteCompanionConfig:
-    authorized_callers: List[str] = field(
-        default_factory=lambda: [
-            "Bunny", "Bunny @🖤🖤", "Jashwanth", "~Jashwanth", "Jashu", "Self", "Mom",
-            "REDACTED_PHONE", "REDACTED_PHONE", "REDACTED_PHONE", "REDACTED_PHONE", "REDACTED_PHONE"
-        ]
-    )
+    authorized_callers: List[str] = field(default_factory=_load_env_allowed_callers)
     auto_answer_enabled: bool = True
-    greeting: str = "Hello Sir, Jashwanth! Bujji is online and connected. How can I assist you on your PC?"
+    greeting: str = "Hello Sir! Bujji is online and connected. How can I assist you on your PC?"
     goodbye: str = "Goodbye Sir. Disconnecting the call now."
     preferred_voice: str = "en-IN-NeerjaNeural"
     audio_device_hint: str = "Default"
@@ -89,22 +98,22 @@ class RemoteCompanionConfig:
     @classmethod
     def load(cls, config_path: Optional[Path | str] = None) -> RemoteCompanionConfig:
         p = Path(config_path) if config_path else _DEFAULT_CONFIG_PATH
+        env_callers = _load_env_allowed_callers()
         if p.exists():
             try:
                 with open(p, "r", encoding="utf-8") as f:
                     data = json.load(f)
+                file_callers = data.get("authorized_callers", [])
+                merged = list(file_callers)
+                for c in env_callers:
+                    if c not in merged:
+                        merged.append(c)
                 return cls(
-                    authorized_callers=data.get(
-                        "authorized_callers",
-                        [
-                            "Bunny", "Bunny @🖤🖤", "Jashwanth", "~Jashwanth", "Jashu",
-                            "Self", "Mom", "REDACTED_PHONE", "REDACTED_PHONE", "REDACTED_PHONE"
-                        ],
-                    ),
+                    authorized_callers=merged,
                     auto_answer_enabled=data.get("auto_answer_enabled", True),
                     greeting=data.get(
                         "greeting",
-                        "Hello Sir, Jashwanth! Bujji is online and connected. How can I assist you on your PC?",
+                        "Hello Sir! Bujji is online and connected. How can I assist you on your PC?",
                     ),
                     goodbye=data.get("goodbye", "Goodbye Sir. Disconnecting the call now."),
                     preferred_voice=data.get("preferred_voice", "en-IN-NeerjaNeural"),
@@ -112,7 +121,7 @@ class RemoteCompanionConfig:
                 )
             except Exception as e:
                 logger.warning("[RemoteCompanion] Failed to load config from %s: %s; using defaults", p, e)
-        return cls()
+        return cls(authorized_callers=env_callers)
 
 
 class IncomingCallDetector:
@@ -149,7 +158,7 @@ class IncomingCallDetector:
             if auth_words and target_words and (auth_words in target_words or target_words in auth_words):
                 return True
 
-            # Digit-based match (e.g. 'REDACTED_PHONE' in 'REDACTED_PHONE')
+            # Digit-based match (e.g. '9876543210' in '+91 98765 43210')
             auth_digits = re.sub(r"[^\d]", "", auth_clean)
             if auth_digits and target_digits and (auth_digits in target_digits or target_digits in auth_digits):
                 return True
