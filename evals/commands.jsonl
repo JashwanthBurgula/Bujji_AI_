@@ -1,0 +1,60 @@
+{"utterance": "open notepad", "expected": "app_launch"}
+{"utterance": "Bujji, open Chrome", "expected": "app_launch"}
+{"utterance": "launch calculator", "expected": "app_launch"}
+{"utterance": "open VS Code", "expected": "app_launch"}
+{"utterance": "open Spotify", "expected": "app_launch"}
+{"utterance": "open WhatsApp", "expected": "app_launch"}
+{"utterance": "open File Explorer", "expected": "app_launch"}
+{"utterance": "open Task Manager", "expected": "app_launch"}
+{"utterance": "open Command Prompt", "expected": "app_launch"}
+{"utterance": "open Paint", "expected": "app_launch"}
+{"utterance": "open ChatGPT", "expected": "browser_workflow"}
+{"utterance": "Bujji, open ChatGPT and type 'Explain Q-learning with an example'", "expected": "chatgpt_automation"}
+{"utterance": "ask ChatGPT to explain Python decorators", "expected": "chatgpt_automation"}
+{"utterance": "write a prompt on machine learning projects in ChatGPT", "expected": "chatgpt_automation"}
+{"utterance": "search on ChatGPT for transformer architecture", "expected": "chatgpt_automation"}
+{"utterance": "open ChatGPT and search for system design basics", "expected": "chatgpt_automation"}
+{"utterance": "message 'Hello Annaya' to Annaya on WhatsApp", "expected": "whatsapp_message"}
+{"utterance": "Bujji, tell my brother Hello", "expected": "whatsapp_message"}
+{"utterance": "send hi to Ravi on WhatsApp", "expected": "whatsapp_message"}
+{"utterance": "text Amma I reached home safely", "expected": "whatsapp_message"}
+{"utterance": "send a hello message to 9876543210 on WhatsApp", "expected": "whatsapp_message"}
+{"utterance": "send good morning message to Kattapa on WhatsApp", "expected": "whatsapp_message"}
+{"utterance": "make a voice call to Ravi on WhatsApp", "expected": "whatsapp_call"}
+{"utterance": "call Amma on WhatsApp", "expected": "whatsapp_call"}
+{"utterance": "make a video call to Annaya on WhatsApp", "expected": "whatsapp_call"}
+{"utterance": "video call Priya on WhatsApp", "expected": "whatsapp_call"}
+{"utterance": "Bujji, call Bujji on WhatsApp", "expected": "whatsapp_call"}
+{"utterance": "play DC Album on Spotify", "expected": "media_control"}
+{"utterance": "play Telugu songs on YouTube", "expected": "media_control"}
+{"utterance": "pause music", "expected": "media_control"}
+{"utterance": "resume playback", "expected": "media_control"}
+{"utterance": "next song", "expected": "media_control"}
+{"utterance": "previous track", "expected": "media_control"}
+{"utterance": "mute volume", "expected": "system_action"}
+{"utterance": "unmute audio", "expected": "system_action"}
+{"utterance": "increase volume", "expected": "system_action"}
+{"utterance": "decrease volume", "expected": "system_action"}
+{"utterance": "set volume to 50", "expected": "system_action"}
+{"utterance": "lock the screen", "expected": "system_action"}
+{"utterance": "take a screenshot", "expected": "system_action"}
+{"utterance": "close Chrome", "expected": "system_action"}
+{"utterance": "close Notepad", "expected": "system_action"}
+{"utterance": "what time is it", "expected": "direct_tool"}
+{"utterance": "what is my battery percentage", "expected": "direct_tool"}
+{"utterance": "check cpu usage", "expected": "direct_tool"}
+{"utterance": "open YouTube", "expected": "url_navigation"}
+{"utterance": "open GitHub", "expected": "url_navigation"}
+{"utterance": "open Google", "expected": "url_navigation"}
+{"utterance": "search YouTube for lo-fi beats", "expected": "url_navigation"}
+{"utterance": "open ChatGPT and explain my project, then open VS Code", "expected": "compound_plan"}
+{"utterance": "open Notepad and open Calculator", "expected": "compound_plan"}
+{"utterance": "what is the capital of France", "expected": "knowledge_query"}
+{"utterance": "explain how black holes form", "expected": "knowledge_query"}
+{"utterance": "why is the sky blue", "expected": "knowledge_query"}
+{"utterance": "tell me a joke", "expected": "knowledge_query"}
+{"utterance": "chrome open cheyyi", "expected": "app_launch"}
+{"utterance": "notepad open chey", "expected": "app_launch"}
+{"utterance": "volume penchu", "expected": "system_action"}
+{"utterance": "volume tagginchu", "expected": "system_action"}
+{"utterance": "youtube open cheyyi", "expected": "url_navigation"}

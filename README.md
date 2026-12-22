@@ -105,7 +105,7 @@ flowchart TD
     VoiceLoop -->|"Telugu"| EdgeTTS --> Spk
 ```
 
-Full architecture and risk analysis: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+Full architecture and risk analysis: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Engineering trade-offs: [docs/DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md)
 
 ---
 

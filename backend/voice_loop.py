@@ -627,8 +627,11 @@ def _run_turn(
         logger.error("Turn %d: TTS generation or playback failed: %s", turn, tts_err)
         print(f"  [Bujji] (Audio playback error: {tts_err})")
     _gc_and_log("tts+playback")
+    total = sum(timings.values())
+    if timings:
+        stage_str = " ".join(f"{k}_ms={v * 1000:.1f}" for k, v in timings.items())
+        logger.info("[LATENCY] turn=%d %s total_ms=%.1f", turn, stage_str, total * 1000)
     if debug_timing:
-        total = sum(timings.values())
         mb    = _ram_mb()
         print(f"  ── Turn {turn} timing ──")
         for label, t in timings.items():
@@ -644,7 +647,7 @@ def _run_turn(
 def _start_whatsapp_remote_companion_listener(stt, tts_manager, speaker, recorder):
     """
     Starts a background daemon thread that monitors incoming WhatsApp VoIP calls.
-    Auto-answers authorized callers (e.g. REDACTED_PHONE), conducts remote session,
+    Auto-answers authorized callers (configured via env/settings), conducts remote session,
     and returns to idle when the call ends.
     """
     from calls.remote_companion import IncomingCallDetector, remote_call_session
