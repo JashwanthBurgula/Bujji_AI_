@@ -13,7 +13,6 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from PIL import ImageGrab
 import env_setup
 
 logger = logging.getLogger("bujji.computer.vision")
@@ -24,6 +23,8 @@ class VisionFallback:
 
     def capture_screenshot(self, save_path: Optional[Path] = None) -> Path:
         """Capture screen as an image file."""
+        from PIL import ImageGrab
+
         dest = save_path or (env_setup.TEMP_DIR / f"vision_{int(time.time())}.png")
         dest.parent.mkdir(parents=True, exist_ok=True)
         img = ImageGrab.grab()

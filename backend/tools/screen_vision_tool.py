@@ -20,10 +20,9 @@ import os
 import re
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from dotenv import load_dotenv
-from PIL import Image, ImageGrab
 
 load_dotenv()
 
@@ -49,13 +48,15 @@ _INTENT_RE = re.compile(
 )
 
 
-def _capture_desktop_screenshot() -> Optional[Image.Image]:
+def _capture_desktop_screenshot() -> Optional[Any]:
     """
     Captures the primary desktop screen using fallback strategies:
       1. PIL ImageGrab (standard interactive Windows session)
       2. mss (alternative fast screen capture)
     Returns a PIL Image or None if desktop is inaccessible.
     """
+    from PIL import Image, ImageGrab
+
     # Strategy 1: PIL ImageGrab
     try:
         img = ImageGrab.grab(all_screens=False)
@@ -78,11 +79,13 @@ def _capture_desktop_screenshot() -> Optional[Image.Image]:
     return None
 
 
-def _prepare_image_for_gemini(img: Image.Image) -> bytes:
+def _prepare_image_for_gemini(img: Any) -> bytes:
     """
     Resizes image to max 1280px width/height and compresses to optimized JPEG bytes
     (typically ~100-150 KB) for ultra-fast upload, low latency, and zero connection drops.
     """
+    from PIL import Image
+
     if img.mode != "RGB":
         img = img.convert("RGB")
 

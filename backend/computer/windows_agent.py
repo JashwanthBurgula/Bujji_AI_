@@ -21,7 +21,6 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from PIL import Image, ImageGrab
 from pynput.keyboard import Controller as KeyboardController, Key
 import env_setup
 
@@ -445,6 +444,8 @@ class WindowsAgent:
 
     def take_screenshot(self, save_path: Optional[Path] = None) -> Path:
         """Capture full screen and save as PNG."""
+        from PIL import ImageGrab
+
         dest = save_path or (env_setup.TEMP_DIR / f"screenshot_{int(time.time())}.png")
         dest.parent.mkdir(parents=True, exist_ok=True)
         img = ImageGrab.grab()
