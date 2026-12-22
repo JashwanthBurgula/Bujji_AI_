@@ -1,0 +1,4 @@
+# Bujji AI — Development & CI Dependencies
+# Install with: pip install -r requirements-dev.txt
+pytest==9.1.1
+ruff>=0.8.0

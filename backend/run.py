@@ -188,8 +188,6 @@ if (
         print("  [Bujji] Wake-word backend is already running; skipping duplicate launch.")
         raise SystemExit(0)
 
-from voice_loop import run_voice_loop, diagnose_voice  # noqa: E402
-
 if __name__ == "__main__":
     import argparse
     import os
@@ -264,6 +262,7 @@ Memory tips:
     args = ap.parse_args()
 
     if args.diagnose_voice:
+        from voice_loop import diagnose_voice
         diagnose_voice(args.diagnose_voice)
 
     elif args.regen_greeting:
@@ -340,6 +339,7 @@ Memory tips:
             _os.environ["BUJJI_MOTHER_VOICE_ENABLED"] = "1"
         if args.lang:
             _os.environ["BUJJI_LANGUAGE"] = args.lang
+        from voice_loop import run_voice_loop
         run_voice_loop(
             voice_sample_path = args.voice_sample or os.environ.get("BUJJI_VOICE_SAMPLE"),
             ollama_model      = args.model,

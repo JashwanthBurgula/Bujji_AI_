@@ -145,6 +145,7 @@ cd Bujji_AI_
 python -m venv backend\venv
 backend\venv\Scripts\activate
 pip install -r requirements.txt
+pip install -r requirements-dev.txt       # optional: pytest + ruff for testing/linting
 copy backend\.env.example backend\.env   # edit backend\.env with your settings
 python backend\run.py --help
 ```
