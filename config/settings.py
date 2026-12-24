@@ -45,6 +45,15 @@ class Settings(BaseSettings):
     bujji_core_enabled: bool = False
     cloud_intent_parsing: bool = False
 
+    # Continuous Conversation (v3 Phase 1 — default OFF until live-mic verified)
+    CONTINUOUS_MODE: bool = False
+    CONTINUOUS_SILENCE_TIMEOUT_S: float = 60.0
+    CONTINUOUS_BASE_SILENCE_MS: int = 700
+    CONTINUOUS_CONT_SILENCE_MS: int = 1300
+    BARGE_IN_RMS_DB: float = -34.0
+    BARGE_IN_MIN_FRAMES: int = 3
+    TURN_METRICS_DB_PATH: str = ''
+
     # Privacy & Memory Exclusions (Decision D3, ADR-008)
     gemini_excluded_memory_categories: list[str] = ["contacts", "relationships"]
     include_relationships_in_cloud: bool = False

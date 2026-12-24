@@ -109,6 +109,7 @@ function getStatusText() {
     idle: 'Status: Standby — Say "Bujji"',
     listening: 'Status: Listening...',
     thinking: 'Status: Thinking...',
+    acting: 'Status: Working...',
     speaking: 'Status: Speaking...',
   };
   return labels[orbState] || `Status: ${orbState}`;

@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_ORB_HOST = "127.0.0.1"
 DEFAULT_ORB_PORT = 8765
-VALID_ORB_STATES = frozenset({"idle", "listening", "thinking", "speaking"})
+VALID_ORB_STATES = frozenset({"idle", "listening", "thinking", "acting", "speaking"})
 _LEVEL_THROTTLE_S = 0.030  # ~33 Hz cap for continuous RMS level updates
 
 
@@ -130,6 +130,37 @@ class OrbBridge:
             loop.call_soon_threadsafe(self._schedule_broadcast, payload)
         except RuntimeError:
             # Event loop already closing during shutdown
+            pass
+
+    def send_transcript(
+        self,
+        text: str,
+        *,
+        is_final: bool = False,
+        turn_id: int = 0,
+    ) -> None:
+        """
+        Thread-safe non-blocking push of live partial/final transcript text to Orb clients.
+        No-op if disabled, stopped, or no client is connected.
+        """
+        with self._lock:
+            if not self.enabled or not self._running or self._bind_failed:
+                return
+            loop = self._loop
+            has_clients = bool(self._clients)
+
+        if not loop or loop.is_closed() or not has_clients:
+            return
+
+        payload = json.dumps({
+            "type": "transcript",
+            "text": (text or "").strip(),
+            "is_final": bool(is_final),
+            "turn_id": int(turn_id),
+        })
+        try:
+            loop.call_soon_threadsafe(self._schedule_broadcast, payload)
+        except RuntimeError:
             pass
 
     def stop(self) -> None:

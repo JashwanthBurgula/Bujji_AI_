@@ -26,10 +26,38 @@
       display: block;
       pointer-events: none;
     }
+    #transcriptPill {
+      position: fixed;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: 332px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(14, 12, 26, 0.78);
+      border: 1px solid rgba(255, 195, 77, 0.32);
+      color: #f4f2ff;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      font-size: 12px;
+      line-height: 1.3;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+    #transcriptPill.visible {
+      opacity: 1;
+    }
+    #transcriptPill.final {
+      border-color: rgba(77, 238, 234, 0.55);
+    }
   </style>
 </head>
 <body>
   <canvas id="orbCanvas"></canvas>
+  <div id="transcriptPill" aria-live="polite"></div>
   <script src="renderer.js"></script>
 </body>
 </html>

@@ -1068,7 +1068,24 @@ def run_phase3_loop(
             if 'remote_call_session' in locals() and remote_call_session.is_active:
                 continue
 
-            if wake_mode:
+            if wake_mode and _is_continuous_mode_enabled():
+                turn = _run_continuous_conversation_session(
+                    detector=detector,
+                    recorder=recorder,
+                    orb=orb,
+                    greeting_bytes=greeting_bytes,
+                    stt=stt,
+                    llm=llm,
+                    tts_manager=tts_manager,
+                    speaker=speaker,
+                    turn_start=turn,
+                    debug_timing=debug_timing,
+                    session=session,
+                    summariser=summariser,
+                    ltm=ltm,
+                    in_wake_session=in_wake_session,
+                )
+            elif wake_mode:
                 turn = _run_wake_conversation_session(
                     detector=detector,
                     recorder=recorder,
@@ -1122,6 +1139,112 @@ def run_phase3_loop(
         if orb is not None:
             orb.send("idle", 0.0)
             orb.stop()
+def _is_continuous_mode_enabled() -> bool:
+    """True only when CONTINUOUS_MODE feature flag is explicitly enabled via env/settings."""
+    raw = os.environ.get("CONTINUOUS_MODE")
+    if raw is not None:
+        return raw.strip().lower() in {"1", "true", "yes", "on"}
+    try:
+        from config.settings import settings
+
+        return bool(getattr(settings, "CONTINUOUS_MODE", False))
+    except Exception:
+        return False
+
+
+def _run_continuous_conversation_session(
+    *,
+    detector,
+    recorder,
+    orb,
+    greeting_bytes,
+    stt,
+    llm,
+    tts_manager,
+    speaker,
+    turn_start: int,
+    debug_timing: bool,
+    session,
+    summariser,
+    ltm,
+    in_wake_session: threading.Event,
+) -> int:
+    """Continuous conversation session wrapper guarded by CONTINUOUS_MODE=true.
+
+    Delegates turn execution while tracking explicit TurnManager states, Orb live
+    transcript/acting updates, silence timeout, and SQLite per-turn latency metrics.
+    """
+    from voice.contracts import TurnState
+    from voice.metrics_store import TurnMetricsStore
+    from voice.turn_manager import TurnManager
+
+    timeout_s = float(os.environ.get("CONTINUOUS_SILENCE_TIMEOUT_S", "60"))
+    db_override = os.environ.get("TURN_METRICS_DB_PATH", "").strip() or None
+    metrics_store = TurnMetricsStore(db_path=db_override)
+
+    def _on_state(ev) -> None:
+        if orb is not None:
+            level = 0.25 if ev.to_state in (TurnState.LISTENING, TurnState.SPEAKING) else 0.0
+            orb.send(ev.to_state.value, level)
+
+    tm = TurnManager(
+        silence_timeout_s=timeout_s,
+        metrics_store=metrics_store,
+        on_state_change=_on_state,
+    )
+    tm.open_session(reason="wake_word")
+    turn = turn_start
+    in_wake_session.set()
+    try:
+        if greeting_bytes is not None:
+            tm.transition(TurnState.SPEAKING, reason="greeting")
+            played = play_greeting(
+                wav_bytes=greeting_bytes,
+                play_fn=lambda b: _deliver_audio(b, orb=orb, use_echo_suppressor=False),
+            )
+            if not played:
+                play_activation_chime()
+            time.sleep(GREETING_TO_RECORDER_DELAY_S)
+            tm.transition(TurnState.LISTENING, reason="greeting_done")
+
+        while tm.session_active:
+            if tm.check_timeout():
+                print("  [Bujji] Silence timeout — returning to standby.")
+                break
+            t_rec = time.perf_counter()
+            audio = recorder.record()
+            if audio is None:
+                if tm.check_timeout():
+                    break
+                continue
+            tm.record_stage_latency("endpoint_ms", (time.perf_counter() - t_rec) * 1000.0)
+            tm.touch_activity()
+            tm.transition(TurnState.THINKING, reason="utterance_captured")
+            turn += 1
+            t_turn = time.perf_counter()
+            ok = _run_turn(
+                audio=audio,
+                stt=stt,
+                llm=llm,
+                tts_manager=tts_manager,
+                speaker=speaker,
+                turn=turn,
+                debug_timing=debug_timing,
+                session=session,
+                summariser=summariser,
+                ltm=ltm,
+            )
+            tm.record_stage_latency("total_turn_ms", (time.perf_counter() - t_turn) * 1000.0)
+            tm.finish_turn(outcome="completed" if ok else "failed")
+            if tm.session_active:
+                tm.start_new_turn(reason="next_turn")
+        return turn
+    finally:
+        if tm.session_active:
+            tm.close_session(reason="session_exit")
+        in_wake_session.clear()
+
+
 # ── Phase 2: Push-to-talk (debug/fallback) ─────────────────────────────────
 def run_push_to_talk_loop(
     voice_sample_path: Optional[str] = None,

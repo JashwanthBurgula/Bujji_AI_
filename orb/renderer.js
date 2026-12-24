@@ -434,6 +434,11 @@ function renderLoop(now) {
     amberSpeed = 1.15;
     magentaSpeed = -0.95;
     violetSpeed = 0.85;
+  } else if (currentState === 'acting') {
+    baseAmp = 8.0 + 3.0 * Math.abs(Math.sin(globalTime * 3.4));
+    amberSpeed = 1.75;
+    magentaSpeed = -1.45;
+    violetSpeed = 1.30;
   } else if (currentState === 'speaking') {
     baseAmp = 7.5 + smoothedLevel * 13.5;
     amberSpeed = 1.40;
@@ -530,6 +535,32 @@ const WS_URL = 'ws://127.0.0.1:8765';
 let reconnectDelay = 1000;
 let ws = null;
 
+const transcriptPill = document.getElementById('transcriptPill');
+let transcriptHideTimer = null;
+
+function setTranscript(text, isFinal = false) {
+  if (!transcriptPill) return;
+  if (transcriptHideTimer) {
+    clearTimeout(transcriptHideTimer);
+    transcriptHideTimer = null;
+  }
+  const clean = (text || '').trim();
+  if (!clean) {
+    transcriptPill.textContent = '';
+    transcriptPill.classList.remove('visible', 'final');
+    return;
+  }
+  transcriptPill.textContent = clean;
+  transcriptPill.classList.add('visible');
+  transcriptPill.classList.toggle('final', Boolean(isFinal));
+  if (isFinal) {
+    transcriptHideTimer = setTimeout(() => {
+      transcriptPill.classList.remove('visible', 'final');
+      transcriptHideTimer = null;
+    }, 3500);
+  }
+}
+
 function connectWebSocket() {
   try {
     ws = new WebSocket(WS_URL);
@@ -544,10 +575,17 @@ function connectWebSocket() {
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
+        if (data.type === 'transcript') {
+          setTranscript(data.text || '', Boolean(data.is_final));
+          return;
+        }
         if (data.state) {
           if (previewTimer) {
             clearTimeout(previewTimer);
             previewTimer = null;
+          }
+          if (data.state === 'idle') {
+            setTranscript('', false);
           }
           setOrbState(data.state, data.level || 0.0);
         }
