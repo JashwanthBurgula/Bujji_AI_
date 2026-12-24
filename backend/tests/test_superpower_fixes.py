@@ -566,7 +566,7 @@ class TestLiveBugPrecisionFixes:
             import os
             orig = os.environ.pop("BUJJI_WHISPER_MODEL", None)
             try:
-                with patch("torch.cuda.is_available", return_value=False):
+                with patch("stt.config._cuda_available", return_value=False):
                     cfg = STTConfig.from_env()
                     assert cfg.model_size == "base"
             finally:
@@ -661,7 +661,7 @@ class TestLiveBugPrecisionFixes:
         with patch("actions.browser_launcher.open_url") as mock_open:
             from actions.models import ActionResult, ActionType
             mock_open.return_value = ActionResult(success=True, action=ActionType.OPEN_URL, target="https://www.youtube.com", message="Opening youtube.")
-            
+
             res = _launch_youtube("telugu songs")
             assert res.success is True
             assert mock_open.called

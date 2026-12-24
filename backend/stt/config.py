@@ -13,7 +13,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-import torch
+def _cuda_available() -> bool:
+    """Return True if PyTorch is installed and CUDA is available, lazily importing torch."""
+    try:
+        import torch
+
+        return bool(torch.cuda.is_available())
+    except Exception:
+        return False
 
 
 def _detect_device_and_compute_type(requested_device: Optional[str] = None, requested_compute: Optional[str] = None) -> Tuple[str, str]:
@@ -21,7 +28,7 @@ def _detect_device_and_compute_type(requested_device: Optional[str] = None, requ
     if requested_device and requested_device != "auto":
         dev = requested_device.lower()
     else:
-        dev = "cuda" if torch.cuda.is_available() else "cpu"
+        dev = "cuda" if _cuda_available() else "cpu"
 
     if requested_compute and requested_compute != "auto":
         compute = requested_compute
@@ -131,7 +138,7 @@ class STTConfig:
         model_size = os.environ.get("BUJJI_WHISPER_MODEL", "base").strip()
 
         # If CUDA is available and user hasn't pinned model to small, prefer large-v3-turbo
-        if torch.cuda.is_available() and "BUJJI_WHISPER_MODEL" not in os.environ:
+        if _cuda_available() and "BUJJI_WHISPER_MODEL" not in os.environ:
             model_size = "large-v3-turbo"
 
         pre_roll = int(os.environ.get("BUJJI_STT_PRE_ROLL_MS", "300"))

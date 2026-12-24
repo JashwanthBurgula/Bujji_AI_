@@ -575,10 +575,18 @@ def test_mock_gemini_memory_exclusion_and_phone_digit_masking():
     assert "relationships" in settings.gemini_excluded_memory_categories
     assert settings.include_relationships_in_cloud is False
 
+    import sys
+    import types
+
+    def _disabled_chroma(*_args, **_kwargs):
+        raise Exception("Chroma disabled in test")
+
+    fake_chroma = types.SimpleNamespace(PersistentClient=_disabled_chroma)
+
     with tempfile.TemporaryDirectory() as td:
         db_path = pathlib.Path(td) / "test_memory.db"
         with patch.dict(os.environ, {"BUJJI_DB_PATH": str(db_path)}), \
-             patch("chromadb.PersistentClient", side_effect=Exception("Chroma disabled in test")):
+             patch.dict(sys.modules, {"chromadb": fake_chroma}):
             ltm = LongTermMemory(user_id="test_operator")
             try:
                 # Seed memories: contacts (must be stripped), relationships (must be stripped),
