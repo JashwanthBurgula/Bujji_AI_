@@ -58,11 +58,11 @@ class MultiKeyPool:
         self.provider = provider
         self._entries: List[APIKeyEntry] = []
         self._index: int = 0
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._reload_keys()
 
-    def _reload_keys(self) -> None:
-        """Loads all available keys from environment variables."""
+    def _reload_keys_unlocked(self) -> None:
+        """Load available keys from environment variables (caller must hold self._lock)."""
         raw_keys: List[str] = []
 
         # 1. Comma-separated list: GEMINI_API_KEYS="key1,key2,key3"
@@ -81,14 +81,18 @@ class MultiKeyPool:
         if std_key and std_key not in raw_keys:
             raw_keys.append(std_key)
 
-        with self._lock:
-            self._entries = [APIKeyEntry(k, provider=self.provider) for k in raw_keys if k]
+        self._entries = [APIKeyEntry(k, provider=self.provider) for k in raw_keys if k]
 
         logger.info(
             "[API POOL] Initialized pool for %s with %d active keys.",
             self.provider,
             len(self._entries),
         )
+
+    def _reload_keys(self) -> None:
+        """Loads all available keys from environment variables."""
+        with self._lock:
+            self._reload_keys_unlocked()
 
     @property
     def pool_size(self) -> int:
@@ -98,7 +102,7 @@ class MultiKeyPool:
         """Returns the next healthy key in round-robin sequence."""
         with self._lock:
             if not self._entries:
-                self._reload_keys()
+                self._reload_keys_unlocked()
             if not self._entries:
                 return None
 

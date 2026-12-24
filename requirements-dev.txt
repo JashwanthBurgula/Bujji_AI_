@@ -1,4 +1,5 @@
 # Bujji AI — Development & CI Dependencies
 # Install with: pip install -r requirements-dev.txt
 pytest==9.1.1
+pytest-timeout==2.4.0
 ruff>=0.8.0

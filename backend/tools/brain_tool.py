@@ -13,6 +13,7 @@ import logging
 from typing import Optional
 
 from brain.executive_brain import executive_brain
+from brain.intent_engine import intent_engine
 from brain.task_state import TaskType
 
 logger = logging.getLogger("bujji.brain_tool")
@@ -44,7 +45,14 @@ def brain_tool_handler(user_text: str) -> Optional[str]:
     logger.info("[BrainTool] Handling request: %r", text)
 
     try:
-        reply, task = executive_brain.process_utterance(text)
+        # Short-circuit pure knowledge/conversational queries BEFORE ExecutiveBrain
+        # so we never fire a wasted LLM call that gets discarded on line below.
+        pre_task = intent_engine.parse(text)
+        if pre_task.task_type == TaskType.KNOWLEDGE_QUERY:
+            logger.debug("[BrainTool] Pre-check classified %r as knowledge query; falling through", text)
+            return None
+
+        reply, task = executive_brain.process_utterance(text, task_override=pre_task)
         if task.task_type == TaskType.KNOWLEDGE_QUERY:
             # Fall through to conversational LLM
             logger.debug("[BrainTool] Query classified as knowledge/conversational, falling through to LLM")
