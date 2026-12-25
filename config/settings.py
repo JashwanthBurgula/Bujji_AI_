@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     BARGE_IN_RMS_DB: float = -34.0
     BARGE_IN_MIN_FRAMES: int = 3
     TURN_METRICS_DB_PATH: str = ''
+    # Phase 1.5 Speed & Honest Metrics
+    BUJJI_TTS_EN: str = 'edge'            # 'edge' (fast default) | 'xtts' (opt-in voice cloning)
+    BUJJI_STT_MIN_CONFIDENCE: float = 0.55
 
     # Privacy & Memory Exclusions (Decision D3, ADR-008)
     gemini_excluded_memory_categories: list[str] = ["contacts", "relationships"]

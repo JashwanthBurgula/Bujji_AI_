@@ -166,6 +166,9 @@ def build_tts_manager(voice_sample_path: Optional[str] = None) -> tuple[TTSManag
     edge = EdgeTTSEngine()
     # Mother Voice default configuration
     import os as _os
+    tts_en = _os.environ.get("BUJJI_TTS_EN", "edge").strip().lower()
+    if tts_en not in ("edge", "xtts"):
+        tts_en = "edge"
     mother_enabled = _os.environ.get(
         "BUJJI_MOTHER_VOICE_ENABLED", "0"
     ).strip().lower() in {"1", "true", "yes", "on"}
@@ -174,10 +177,27 @@ def build_tts_manager(voice_sample_path: Optional[str] = None) -> tuple[TTSManag
         "edge_tts": edge,
     }
     routing = {
-        "en": "xtts",
+        "en": "xtts" if tts_en == "xtts" else "edge_tts",
         "te": "edge_tts",
     }
-    fallback_routing = {}
+    fallback_routing = {"en": "edge_tts"} if tts_en == "xtts" else {}
+    # Preload XTTS in background only when explicitly opted in via BUJJI_TTS_EN=xtts
+    # so the first spoken turn never blocks for ~36s on model load.
+    if tts_en == "xtts" and not mother_enabled:
+        def _preload_xtts() -> None:
+            try:
+                xtts._ensure_loaded()
+            except Exception as exc:
+                logger.warning("Background XTTS preload failed (will fall back to Edge TTS): %s", exc)
+
+        import threading as _threading
+
+        _threading.Thread(
+            target=_preload_xtts,
+            name="bujji-xtts-preload",
+            daemon=True,
+        ).start()
+    logger.info("TTS EN engine selected: %s (BUJJI_TTS_EN=%s)", routing["en"], tts_en)
     if mother_enabled:
         from tts.adapters.mother_voice_adapter import MotherVoiceTTSEngine
         engines["mother_voice"] = MotherVoiceTTSEngine()
@@ -328,6 +348,108 @@ def _deliver_audio(
 
 
 # ── One conversation turn ───────────────────────────────────────────────────
+def _get_min_stt_confidence() -> float:
+    raw = os.environ.get("BUJJI_STT_MIN_CONFIDENCE", "0.55").strip()
+    try:
+        return max(0.0, min(1.0, float(raw)))
+    except ValueError:
+        return 0.55
+
+
+def _deliver_reply(
+    reply: str,
+    *,
+    lang: str,
+    tts_manager: TTSManager,
+    speaker: SpeakerProfile,
+    wake_mode: bool,
+    mother_enabled: bool = False,
+    use_hybrid: bool = False,
+    orb=None,
+    timings: Optional[dict[str, float]] = None,
+    turn_manager=None,
+    tts_streamer=None,
+    endpoint_monotonic: Optional[float] = None,
+    cancel_event: Optional[threading.Event] = None,
+) -> None:
+    """Synthesize and play a reply, streaming sentence-by-sentence when tts_streamer is active."""
+    t_tts = time.perf_counter()
+    if tts_streamer is not None and turn_manager is not None:
+        from stt.streaming import LiveBargeInMonitor
+        from voice.contracts import TurnState
+
+        barge_rms = float(os.environ.get("BARGE_IN_RMS_DB", "-30.0"))
+        barge_frames = int(os.environ.get("BARGE_IN_MIN_FRAMES", "3"))
+        barge_fired = threading.Event()
+
+        def _on_barge(detected_mono: float) -> None:
+            if barge_fired.is_set():
+                return
+            barge_fired.set()
+            if cancel_event is not None:
+                cancel_event.set()
+            ev = turn_manager.handle_barge_in(reason="live_speech", language=lang)
+            logger.info(
+                "live_barge_in task_id=%s stop_ms=%.2f prev_state=%s",
+                ev.task_id,
+                ev.stop_latency_ms or 0.0,
+                ev.from_state.value,
+            )
+
+        if turn_manager.state != TurnState.SPEAKING and turn_manager.session_active:
+            try:
+                turn_manager.transition(TurnState.SPEAKING, reason="tts_streaming")
+            except Exception:
+                pass
+
+        monitor = LiveBargeInMonitor(
+            on_barge_in=_on_barge,
+            rms_threshold_db=barge_rms,
+            min_consecutive_frames=barge_frames,
+        )
+        with monitor:
+            completed, first_audio_ms = tts_streamer.speak_reply_streaming(
+                reply,
+                turn_id=turn_manager.active_turn_id,
+                task_id=turn_manager.active_task_id,
+                language=lang,
+                endpoint_monotonic=endpoint_monotonic,
+                cancel_event=cancel_event,
+            )
+        if first_audio_ms is not None and not barge_fired.is_set():
+            turn_manager.record_stage_latency("first_audio_ms", first_audio_ms)
+        if timings is not None:
+            timings["tts+play"] = time.perf_counter() - t_tts
+            if first_audio_ms is not None:
+                timings["first_audio"] = first_audio_ms / 1000.0
+        if not completed and not barge_fired.is_set():
+            logger.debug("Streaming reply did not complete cleanly.")
+        return
+
+    wav_bytes = _synthesize_speech_responsive(
+        tts_manager,
+        text=reply,
+        language=lang,
+        speaker=speaker,
+        wake_mode=wake_mode,
+    )
+    if timings is not None:
+        timings["tts"] = time.perf_counter() - t_tts
+    t_play = time.perf_counter()
+    if turn_manager is not None and endpoint_monotonic is not None:
+        first_audio_ms = round(max(0.0, (t_play - endpoint_monotonic) * 1000.0), 3)
+        turn_manager.record_stage_latency("first_audio_ms", first_audio_ms)
+    _deliver_audio(
+        wav_bytes,
+        mother_enabled=mother_enabled,
+        use_hybrid=use_hybrid,
+        orb=orb,
+        use_echo_suppressor=not wake_mode,
+    )
+    if timings is not None:
+        timings["play"] = time.perf_counter() - t_play
+
+
 def _run_turn(
     audio: np.ndarray,
     stt: WhisperSTT,
@@ -342,12 +464,18 @@ def _run_turn(
     confirmation_manager: Optional[VoiceConfirmationManager] = None,
     orb=None,
     wake_mode: bool = False,
+    turn_manager=None,
+    tts_streamer=None,
+    endpoint_monotonic: Optional[float] = None,
+    cancel_event: Optional[threading.Event] = None,
 ) -> bool:
     # STT
     timings: dict[str, float] = {}
-    t0 = time.time()
+    t0 = time.perf_counter()
     result: TranscriptionResult = stt.transcribe_numpy(audio, sample_rate=16000)
-    timings['stt'] = time.time() - t0
+    timings['stt'] = time.perf_counter() - t0
+    if turn_manager is not None:
+        turn_manager.record_stage_latency("stt_final_ms", timings['stt'] * 1000.0)
     _gc_and_log('stt')
     if not result.accepted:
         reason = result.rejection_reason
@@ -370,6 +498,40 @@ def _run_turn(
     lang = result.language
     print(f'  [You ({lang.upper()})] {text}')
     logger.info('Turn %d: STT OK lang=%s conf=%.2f text=%r', turn, lang, result.confidence, text[:60])
+
+    # ── Phase 1.5 Confidence Gate: never send low-confidence transcripts to LLM ──
+    min_conf = _get_min_stt_confidence()
+    if result.confidence is not None and result.confidence < min_conf:
+        logger.info(
+            "Turn %d: Confidence gate triggered (conf=%.2f < %.2f, lang=%s); asking to repeat without calling LLM.",
+            turn,
+            result.confidence,
+            min_conf,
+            lang,
+        )
+        reply = (
+            "Sarigga vinapadaledu. Malli cheppandi."
+            if lang == "te"
+            else f"I think you said {text}, but I wasn't sure. Could you repeat?"
+        )
+        print(f'\n  [Bujji ({lang.upper()})] {reply}\n')
+        if turn_manager is not None:
+            turn_manager.record_stage_latency("route_ms", 0.0)
+            turn_manager.record_stage_latency("llm_first_token_ms", 0.0)
+        _deliver_reply(
+            reply,
+            lang=lang,
+            tts_manager=tts_manager,
+            speaker=speaker,
+            wake_mode=wake_mode,
+            orb=orb,
+            timings=timings,
+            turn_manager=turn_manager,
+            tts_streamer=tts_streamer,
+            endpoint_monotonic=endpoint_monotonic,
+            cancel_event=cancel_event,
+        )
+        return True
 
     # In active wake sessions, bare "Bujji" / "Hey Bujji" just re-confirms readiness
     # immediately instead of invoking a slow LLM greeting or closing the turn.
@@ -533,6 +695,8 @@ def _run_turn(
         tool_name, tool_result = route
         print(f'  [Tool: {tool_name}] {tool_result}')
     timings['tool'] = time.time() - t0
+    if turn_manager is not None:
+        turn_manager.record_stage_latency("route_ms", timings['tool'] * 1000.0)
     # Memory context
     t0 = time.time()
     history:       Optional[list] = None
@@ -583,6 +747,8 @@ def _run_turn(
                 detected_language=lang,
             )
             timings['llm'] = time.time() - t0
+    if turn_manager is not None:
+        turn_manager.record_stage_latency("llm_first_token_ms", timings.get('llm', 0.0) * 1000.0)
     spoken_lang = "te" if any("\u0C00" <= ch <= "\u0C7F" for ch in reply) else lang
     print(f'\n  [Bujji ({spoken_lang.upper()})] {reply}\n')
     if session is not None:
@@ -605,24 +771,21 @@ def _run_turn(
         logger.info("Turn %d: Queuing immediate local Mother Voice acknowledgement", turn)
         hybrid_turn_manager.play_acknowledgement(language=spoken_lang, is_working=True)
     try:
-        wav_bytes = _synthesize_speech_responsive(
-            tts_manager,
-            text=reply,
-            language=spoken_lang,
+        _deliver_reply(
+            reply,
+            lang=spoken_lang,
+            tts_manager=tts_manager,
             speaker=speaker,
             wake_mode=wake_mode,
-        )
-        timings["tts"] = time.time() - t0
-        # ── Playback ──────────────────────────────────────────────────────────
-        t0 = time.time()
-        _deliver_audio(
-            wav_bytes,
             mother_enabled=mother_enabled,
             use_hybrid=True,
             orb=orb,
-            use_echo_suppressor=not wake_mode,
+            timings=timings,
+            turn_manager=turn_manager,
+            tts_streamer=tts_streamer,
+            endpoint_monotonic=endpoint_monotonic,
+            cancel_event=cancel_event,
         )
-        timings["play"] = time.time() - t0
     except Exception as tts_err:
         logger.error("Turn %d: TTS generation or playback failed: %s", turn, tts_err)
         print(f"  [Bujji] (Audio playback error: {tts_err})")
@@ -1174,6 +1337,7 @@ def _run_continuous_conversation_session(
     Delegates turn execution while tracking explicit TurnManager states, Orb live
     transcript/acting updates, silence timeout, and SQLite per-turn latency metrics.
     """
+    from tts.streamer import StreamingTTSPlayer, play_wav_bytes_interruptible
     from voice.contracts import TurnState
     from voice.metrics_store import TurnMetricsStore
     from voice.turn_manager import TurnManager
@@ -1187,13 +1351,40 @@ def _run_continuous_conversation_session(
             level = 0.25 if ev.to_state in (TurnState.LISTENING, TurnState.SPEAKING) else 0.0
             orb.send(ev.to_state.value, level)
 
+    tts_streamer_holder: dict[str, StreamingTTSPlayer] = {}
+
+    def _cancel_output() -> None:
+        player = tts_streamer_holder.get("player")
+        if player is not None:
+            player.stop()
+
     tm = TurnManager(
         silence_timeout_s=timeout_s,
         metrics_store=metrics_store,
         on_state_change=_on_state,
+        on_cancel_output=_cancel_output,
     )
+    tts_streamer = StreamingTTSPlayer(
+        synthesize_fn=lambda text, lang: _synthesize_speech_responsive(
+            tts_manager, text=text, language=lang, speaker=speaker, wake_mode=True
+        ),
+        play_fn=lambda wav, ev: play_wav_bytes_interruptible(wav, ev),
+        is_turn_active=tm.is_turn_active,
+        on_first_audio=(
+            lambda tid, ms: tm.record_stage_latency("first_audio_ms", ms)
+            if tm.is_turn_active(tid)
+            else None
+        ),
+        on_speaking_change=(
+            (lambda active: orb.send("speaking" if active else "listening", 0.35 if active else 0.15))
+            if orb is not None
+            else None
+        ),
+    )
+    tts_streamer_holder["player"] = tts_streamer
+
     start_state = TurnState.SPEAKING if greeting_bytes is not None else TurnState.LISTENING
-    tm.open_session(reason="wake_word", start_state=start_state)
+    token = tm.open_session(reason="wake_word", start_state=start_state)
     turn = turn_start
     in_wake_session.set()
     try:
@@ -1217,17 +1408,20 @@ def _run_continuous_conversation_session(
             if tm.check_timeout():
                 print("  [Bujji] Silence timeout — returning to standby.")
                 break
-            t_rec = time.perf_counter()
             audio = recorder.record()
             if audio is None:
                 if tm.check_timeout():
                     break
                 continue
-            tm.record_stage_latency("endpoint_ms", (time.perf_counter() - t_rec) * 1000.0)
+            # Honest endpointing: use SilenceBasedRecorder.last_endpoint_ms (trailing silence only),
+            # never the total idle-wait + user-speaking duration.
+            endpoint_ms = getattr(recorder, "last_endpoint_ms", None)
+            endpoint_mono = getattr(recorder, "last_finalized_monotonic", None) or time.perf_counter()
+            if endpoint_ms is not None:
+                tm.record_stage_latency("endpoint_ms", endpoint_ms)
             tm.touch_activity()
             tm.transition(TurnState.THINKING, reason="utterance_captured")
             turn += 1
-            t_turn = time.perf_counter()
             try:
                 ok = _run_turn(
                     audio=audio,
@@ -1240,16 +1434,28 @@ def _run_continuous_conversation_session(
                     session=session,
                     summariser=summariser,
                     ltm=ltm,
+                    orb=orb,
+                    wake_mode=True,
+                    turn_manager=tm,
+                    tts_streamer=tts_streamer,
+                    endpoint_monotonic=endpoint_mono,
+                    cancel_event=token.cancel_event,
                 )
-                tm.record_stage_latency("total_turn_ms", (time.perf_counter() - t_turn) * 1000.0)
-                tm.finish_turn(outcome="completed" if ok else "failed")
+                tm.record_stage_latency("total_turn_ms", (time.perf_counter() - endpoint_mono) * 1000.0)
+                if not token.is_cancelled:
+                    tm.finish_turn(outcome="completed" if ok else "failed")
             except Exception as exc:
                 logger.exception("Continuous turn %d failed: %s", turn, exc)
-                tm.finish_turn(outcome="crashed")
+                if not token.is_cancelled:
+                    tm.finish_turn(outcome="crashed")
             if tm.session_active:
-                tm.start_new_turn(reason="next_turn")
+                if token.is_cancelled and tm.active_token is not None:
+                    token = tm.active_token
+                else:
+                    token = tm.start_new_turn(reason="next_turn")
         return turn
     finally:
+        tts_streamer.shutdown()
         if tm.session_active:
             tm.close_session(reason="session_exit")
         in_wake_session.clear()
