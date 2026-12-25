@@ -232,8 +232,8 @@ Memory tips:
                     help="Hotkey to activate Bujji (default: ctrl+b)")
     ap.add_argument("--mother-voice",   action="store_true",
                     help="Enable Bujji VC-1 Local Mother Voice architecture")
-    ap.add_argument("--silence",        type=float, default=0.95,
-                    help="Seconds of silence before auto-stop (default: 0.95)")
+    ap.add_argument("--silence",        type=float, default=0.60,
+                    help="Seconds of silence before auto-stop (default: 0.60)")
     ap.add_argument("--lang",           default=None,
                     choices=["auto", "en", "te"],
                     help="Language mode: auto (English+Telugu only, default), "

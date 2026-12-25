@@ -2,6 +2,7 @@
 voice/__init__.py -- Voice subsystem exports for Bujji AI.
 """
 
+from voice.compound_splitter import CompoundCommand, split_compound_command
 from voice.confirmation import (
     PendingConfirmation,
     VoiceConfirmationManager,
@@ -26,6 +27,7 @@ from voice.turn_manager import TurnManager, TurnToken, classify_steering
 
 __all__ = [
     "BargeInEvent",
+    "CompoundCommand",
     "LatencyReport",
     "LatencyStageSummary",
     "PendingConfirmation",
@@ -43,5 +45,6 @@ __all__ = [
     "VoiceConfirmationManager",
     "VoiceSessionError",
     "classify_steering",
+    "split_compound_command",
     "voice_confirmation_manager",
 ]

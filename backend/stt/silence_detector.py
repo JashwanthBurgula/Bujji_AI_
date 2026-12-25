@@ -77,7 +77,7 @@ class SilenceBasedRecorder:
     def __init__(
         self,
         sample_rate:         int   = SAMPLE_RATE,
-        silence_duration_s:  float = 0.8,
+        silence_duration_s:  float = 0.60,
         max_duration_s:      float = 15.0,
         min_speech_s:        float = 0.35,
         pre_roll_frames:     int   = 6,

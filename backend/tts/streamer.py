@@ -119,6 +119,8 @@ class StreamingTTSPlayer:
         on_first_audio: Optional[Callable[[int, float], None]] = None,
         on_speaking_change: Optional[Callable[[bool], None]] = None,
         phrase_bank=None,
+        reply_cache=None,
+        cache_engine_name: str = "default",
         chunk_ms: int = 25,
     ) -> None:
         self._synthesize_fn = synthesize_fn
@@ -127,6 +129,8 @@ class StreamingTTSPlayer:
         self._on_first_audio = on_first_audio
         self._on_speaking_change = on_speaking_change
         self._phrase_bank = phrase_bank
+        self._reply_cache = reply_cache
+        self._cache_engine_name = cache_engine_name
         self.chunk_ms = max(10, int(chunk_ms))
 
         self._synth_queue: queue.Queue[Optional[_QueuedUtterance]] = queue.Queue()
@@ -251,7 +255,7 @@ class StreamingTTSPlayer:
         endpoint_monotonic: Optional[float] = None,
         cancel_event: Optional[threading.Event] = None,
         timeout_s: float = 30.0,
-        min_chars: int = 12,
+        min_chars: int = 8,
     ) -> tuple[bool, Optional[float]]:
         """Split a full reply into sentences, stream with synth-ahead overlap, and wait cleanly.
 
@@ -411,7 +415,17 @@ class StreamingTTSPlayer:
             try:
                 if cancel_ev.is_set():
                     continue
-                wav_bytes = self._synthesize_fn(item.text, item.language)
+                wav_bytes = None
+                if self._reply_cache is not None:
+                    wav_bytes = self._reply_cache.get(
+                        item.text, language=item.language, engine=self._cache_engine_name
+                    )
+                if wav_bytes is None:
+                    wav_bytes = self._synthesize_fn(item.text, item.language)
+                    if wav_bytes and self._reply_cache is not None:
+                        self._reply_cache.put(
+                            item.text, wav_bytes, language=item.language, engine=self._cache_engine_name
+                        )
                 if not wav_bytes or cancel_ev.is_set() or not self._turn_allowed(item.turn_id):
                     continue
                 self._audio_queue.put(

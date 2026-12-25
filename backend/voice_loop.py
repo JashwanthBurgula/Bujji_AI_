@@ -707,24 +707,43 @@ def _run_turn(
             timings['tts'] = time.time() - t0
             _deliver_audio(wav_bytes, orb=orb, use_echo_suppressor=not wake_mode)
             return True
-    # Tool routing (supports simple compound "open X and tell me Y" so both run!)
+    # Tool routing (supports compound "open X and tell/ask/what..." — action & LLM run in parallel!)
     t0 = time.time()
     tool_result: Optional[str] = None
     tool_name:   Optional[str] = None
     _compound_tail: Optional[str] = None
-    import re as _re_cmp
+    _compound_llm_reply: Optional[str] = None
+    _compound_llm_s: float = 0.0
+    from voice.compound_splitter import split_compound_command
 
-    _cmp_match = _re_cmp.match(
-        r"^(?P<head>(?:open|launch)\s+[^,]+?)\s+and\s+(?P<tail>(?:tell\s+me|what\s+is|what'?s|give\s+me|explain|share).+)$",
-        text.strip(),
-        flags=_re_cmp.IGNORECASE,
-    )
-    if _cmp_match:
-        _head_route = tool_router.route(_cmp_match.group("head").strip())
-        if _head_route:
-            tool_name, tool_result = _head_route
-            _compound_tail = _cmp_match.group("tail").strip()
-            print(f'  [Tool: {tool_name}] {tool_result}')
+    _cmp = split_compound_command(text)
+    if _cmp is not None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        def _run_head():
+            return tool_router.route(_cmp.action_text)
+
+        def _run_tail():
+            tl0 = time.perf_counter()
+            tail_ans = llm.generate(
+                user_message=_cmp.question_text,
+                history=session.get_history() if session is not None else None,
+                extra_context=session.get_overflow_summary() if session is not None else "",
+                tool_result=None,
+                tool_name=None,
+                detected_language=lang,
+            )
+            return tail_ans, (time.perf_counter() - tl0)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_head = pool.submit(_run_head)
+            f_tail = pool.submit(_run_tail)
+            _head_route = f_head.result()
+            if _head_route:
+                tool_name, tool_result = _head_route
+                _compound_tail = _cmp.question_text
+                print(f'  [Tool: {tool_name}] {tool_result}')
+            _compound_llm_reply, _compound_llm_s = f_tail.result()
     if tool_result is None:
         route = tool_router.route(text)
         if route:
@@ -771,19 +790,9 @@ def _run_turn(
             except Exception as e:
                 logger.warning('Turn %d: LTM.load_context failed: %s', turn, e)
     timings['memory'] = time.time() - t0
-    if tool_result and _compound_tail:
-        # Compound "open X and tell me Y": execute X AND answer Y in one reply
-        t0 = time.time()
-        tail_reply = llm.generate(
-            user_message=_compound_tail,
-            history=history,
-            extra_context=extra_context,
-            tool_result=None,
-            tool_name=None,
-            detected_language=lang,
-        )
-        timings['llm'] = time.time() - t0
-        reply = f"{tool_result} {tail_reply}".strip()
+    if tool_result and _compound_tail and _compound_llm_reply is not None:
+        timings['llm'] = _compound_llm_s
+        reply = f"{tool_result} {_compound_llm_reply}".strip()
     elif tool_result:
         reply = tool_result
         timings['llm'] = 0.0
@@ -796,9 +805,9 @@ def _run_turn(
             timings['llm'] = time.time() - t0
             print(f'  [SmartAction: {tool_name}] {reply}')
         else:
-            # Non-blocking instant mother-voice ack while LLM thinks (skipped silently if uncached)
+            # Ack filler disabled by default (BUJJI_ENABLE_ACK_FILLER=0) per owner preference
             ack_enabled = os.environ.get(
-                "BUJJI_ENABLE_ACK_FILLER", "1" if wake_mode else "0"
+                "BUJJI_ENABLE_ACK_FILLER", "0"
             ).strip().lower() in {"1", "true", "yes", "on"}
             if (
                 ack_enabled
@@ -1057,7 +1066,7 @@ def run_phase3_loop(
     debug_timing:      bool          = False,
     trigger_mode:      Optional[str] = None,
     hotkey:            str           = "ctrl+b",
-    silence_duration:  float         = 1.3,
+    silence_duration:  float         = 0.6,
     num_ctx:           int           = 2048,
     num_thread:        int           = 4,
     max_exchanges:     int           = 5,
@@ -1442,6 +1451,7 @@ def _run_continuous_conversation_session(
     Delegates turn execution while tracking explicit TurnManager states, Orb live
     transcript/acting updates, silence timeout, and SQLite per-turn latency metrics.
     """
+    from tts.reply_cache import ReplyAudioCache
     from tts.streamer import StreamingTTSPlayer, play_wav_bytes_interruptible
     from voice.contracts import TurnState
     from voice.metrics_store import TurnMetricsStore
@@ -1469,12 +1479,18 @@ def _run_continuous_conversation_session(
         on_state_change=_on_state,
         on_cancel_output=_cancel_output,
     )
+    active_en_engine = os.environ.get("BUJJI_TTS_EN", "edge").strip().lower() or "edge"
+    if os.environ.get("BUJJI_MOTHER_VOICE_ENABLED", "0").strip().lower() in {"1", "true", "yes", "on"}:
+        active_en_engine = f"mother+{os.environ.get('BUJJI_ENGLISH_TTS_FALLBACK', 'edge_tts')}"
+    reply_cache = ReplyAudioCache(max_entries=64, max_chars=160)
     tts_streamer = StreamingTTSPlayer(
         synthesize_fn=lambda text, lang: _synthesize_speech_responsive(
             tts_manager, text=text, language=lang, speaker=speaker, wake_mode=True
         ),
         play_fn=lambda wav, ev: play_wav_bytes_interruptible(wav, ev),
         is_turn_active=tm.is_turn_active,
+        reply_cache=reply_cache,
+        cache_engine_name=active_en_engine,
         on_first_audio=(
             lambda tid, ms: tm.record_stage_latency("first_audio_ms", ms)
             if tm.is_turn_active(tid)
@@ -1622,7 +1638,7 @@ def run_voice_loop(
     push_to_talk:      bool          = False,
     trigger_mode:      Optional[str] = None,
     hotkey:            str           = "ctrl+b",
-    silence_duration:  float         = 1.3,
+    silence_duration:  float         = 0.6,
     num_ctx:           int           = 2048,
     num_thread:        int           = 4,
     max_exchanges:     int           = 5,
