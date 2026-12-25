@@ -98,7 +98,7 @@ class GeminiLLM:
         return genai.Client(
             api_key=key,
             http_options=types.HttpOptions(
-                timeout=10000,
+                timeout=6000,
                 retry_options=types.HttpRetryOptions(attempts=1),
             ),
         )
@@ -195,7 +195,9 @@ class GeminiLLM:
             except Exception as gen_exc:
                 err_l = str(gen_exc).lower()
                 is_rate_limit = any(k in err_l for k in ("429", "quota", "resource_exhausted", "resourceexhausted"))
-                is_model_transient = is_rate_limit or any(k in err_l for k in ("503", "unavailable", "404", "not_found"))
+                is_model_transient = is_rate_limit or any(
+                    k in err_l for k in ("503", "504", "deadline", "timeout", "unavailable", "404", "not_found")
+                )
 
                 if is_rate_limit:
                     self._pool.report_rate_limit(self._api_key, cooldown_seconds=60.0)

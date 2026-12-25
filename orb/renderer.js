@@ -562,7 +562,25 @@ let reconnectDelay = 1000;
 let ws = null;
 
 const transcriptPill = document.getElementById('transcriptPill');
+const versionTag = document.getElementById('versionTag');
 let transcriptHideTimer = null;
+
+function setVersionLabel(label) {
+  const clean = (label || '').trim();
+  if (versionTag) {
+    versionTag.textContent = clean;
+    versionTag.classList.toggle('visible', Boolean(clean));
+  }
+  if (ipcRenderer && clean) {
+    ipcRenderer.send('orb-version', clean);
+  }
+}
+
+try {
+  const params = new URLSearchParams(window.location.search || '');
+  const qVer = params.get('version');
+  if (qVer) setVersionLabel(qVer);
+} catch (_) {}
 
 function setTranscript(text, isFinal = false) {
   if (!transcriptPill) return;
@@ -601,6 +619,10 @@ function connectWebSocket() {
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
+        if (data.type === 'meta' && data.version) {
+          setVersionLabel(String(data.version));
+          return;
+        }
         if (data.type === 'transcript') {
           setTranscript(data.text || '', Boolean(data.is_final));
           return;
@@ -675,6 +697,10 @@ if (isDemoMode) {
   }
 
   // Start demo immediately
+  if (!versionTag || !versionTag.textContent) {
+    setVersionLabel('demo · 180x180');
+  }
+  setTranscript('Listening for Bujji...', false);
   runDemoStep();
 } else {
   // Connect to Python OrbBridge WebSocket

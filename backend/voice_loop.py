@@ -724,10 +724,26 @@ def _run_turn(
     if tool_result is None:
         if session is not None:
             if session.needs_summarisation() and summariser is not None:
-                logger.info('Turn %d: summarising %d overflowed exchanges...', turn, session.overflow_count)
-                raw     = session.get_overflow_turns_text()
-                summary = summariser.summarise(raw)
-                session.set_overflow_summary(summary)
+                raw_overflow = session.get_overflow_turns_text()
+                overflow_n = session.overflow_count
+                # Run summarisation off the spoken turn path so memory_ms never stalls replies.
+                def _bg_summarise(raw_txt: str, sess_ref, sum_ref, count: int) -> None:
+                    try:
+                        summary_txt = sum_ref.summarise(raw_txt)
+                        if summary_txt:
+                            sess_ref.set_overflow_summary(summary_txt)
+                            logger.info("Background summarised %d overflowed exchanges.", count)
+                    except Exception as sum_err:
+                        logger.warning("Background summarisation failed: %s", sum_err)
+
+                import threading as _bg_threading
+
+                _bg_threading.Thread(
+                    target=_bg_summarise,
+                    args=(raw_overflow, session, summariser, overflow_n),
+                    name="bujji-ctx-summarise",
+                    daemon=True,
+                ).start()
             history       = session.get_history() or None
             extra_context = session.get_overflow_summary() or ''
         if ltm is not None:
@@ -1102,6 +1118,24 @@ def run_phase3_loop(
     if wake_mode:
         orb = OrbBridge(enabled=not no_orb)
         orb.start(timeout_s=2.0)
+
+    # ── Startup Version Banner (logs + Orb overlay) ───────────────────────
+    try:
+        from version_info import build_version_banner
+
+        _banner = build_version_banner(
+            continuous_mode=_is_continuous_mode_enabled(),
+            stt_model=getattr(stt, "model_size", "unknown"),
+            tts_routing_en=tts_manager.routing.get("en", "") if hasattr(tts_manager, "routing") else "",
+        )
+        logger.info("%s", _banner.log_line)
+        print(f"  {_banner.log_line}")
+        if orb is not None and hasattr(orb, "set_meta"):
+            orb.set_meta(_banner.short_label)
+    except Exception as _ver_err:
+        logger.warning("Could not emit startup version banner: %s", _ver_err)
+
+    if wake_mode:
         try:
             greeting_path = ensure_greeting_wav(tts_manager=tts_manager, speaker=speaker)
             greeting_bytes = load_greeting_bytes(greeting_path)

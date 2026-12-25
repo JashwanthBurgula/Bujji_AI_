@@ -43,6 +43,7 @@ let mainWindow = null;
 let tray = null;
 let wsStatus = 'connecting';
 let orbState = 'idle';
+let orbVersion = '';
 let isQuitting = false;
 let recreateTimer = null;
 let healthTimer = null;
@@ -120,9 +121,10 @@ function getStatusText() {
 function updateTrayUI() {
   if (!tray || tray.isDestroyed()) return;
   const statusLine = getStatusText();
-  tray.setToolTip(`Bujji AI\n${statusLine}`);
+  const verLine = orbVersion ? `\nBuild: ${orbVersion}` : '';
+  tray.setToolTip(`Bujji AI\n${statusLine}${verLine}`);
   const menu = Menu.buildFromTemplate([
-    { label: 'Bujji AI — Voice Assistant', enabled: false },
+    { label: orbVersion ? `Bujji AI (${orbVersion})` : 'Bujji AI — Voice Assistant', enabled: false },
     { label: statusLine, enabled: false },
     { type: 'separator' },
     {
@@ -250,7 +252,7 @@ function createWindow() {
   mainWindow.setIgnoreMouseEvents(true);
 
   mainWindow.loadFile(path.join(__dirname, 'index.html'), IS_DEMO_MODE ? { query: { demo: '1' } } : {});
-  logOrb('INFO', `Created orb BrowserWindow at (${x}, ${y}) demo=${IS_DEMO_MODE}`);
+  logOrb('INFO', `Created orb BrowserWindow (${WINDOW_SIZE}x${WINDOW_SIZE}) at (${x}, ${y}) demo=${IS_DEMO_MODE}`);
 
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
     logOrb('ERROR', `render-process-gone: reason=${details && details.reason} exitCode=${details && details.exitCode}`);
@@ -318,6 +320,12 @@ ipcMain.on('orb-ws-status', (_event, status) => {
 
 ipcMain.on('orb-state', (_event, state) => {
   orbState = state || 'idle';
+  updateTrayUI();
+});
+
+ipcMain.on('orb-version', (_event, versionLabel) => {
+  orbVersion = String(versionLabel || '').trim();
+  logOrb('INFO', `orbVersion=${orbVersion}`);
   updateTrayUI();
 });
 

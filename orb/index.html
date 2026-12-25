@@ -78,12 +78,36 @@
     #transcriptPill.final {
       border-color: rgba(77, 238, 234, 0.55);
     }
+    #versionTag {
+      position: fixed;
+      bottom: 2px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: 170px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(14, 12, 26, 0.72);
+      color: rgba(255, 226, 154, 0.85);
+      font-family: "Consolas", "Segoe UI", monospace;
+      font-size: 8px;
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.18s ease;
+    }
+    #versionTag.visible {
+      opacity: 1;
+    }
   </style>
 </head>
 <body>
   <div id="stateBadge" aria-live="polite"></div>
   <canvas id="orbCanvas"></canvas>
   <div id="transcriptPill" aria-live="polite"></div>
+  <div id="versionTag" aria-label="Bujji version"></div>
   <script src="renderer.js"></script>
 </body>
 </html>

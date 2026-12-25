@@ -55,6 +55,7 @@ class OrbBridge:
 
         self._current_state: str = "idle"
         self._current_level: float = 0.0
+        self._version_label: str = ""
         self._last_level_sent_at: float = 0.0
         self._running = False
         self._bind_failed = False
@@ -163,6 +164,25 @@ class OrbBridge:
         except RuntimeError:
             pass
 
+    def set_meta(self, version_label: str) -> None:
+        """Broadcast runtime version/mode metadata to connected Orb clients."""
+        label = (version_label or "").strip()[:80]
+        with self._lock:
+            self._version_label = label
+            if not self.enabled or not self._running or self._bind_failed:
+                return
+            loop = self._loop
+            has_clients = bool(self._clients)
+
+        if not loop or loop.is_closed() or not has_clients:
+            return
+
+        payload = json.dumps({"type": "meta", "version": label})
+        try:
+            loop.call_soon_threadsafe(self._schedule_broadcast, payload)
+        except RuntimeError:
+            pass
+
     def stop(self) -> None:
         """Gracefully stops the WebSocket server and notifies connected clients to hide."""
         with self._lock:
@@ -216,11 +236,18 @@ class OrbBridge:
                 "state": self._current_state,
                 "level": self._current_level,
             })
+            meta_snapshot = (
+                json.dumps({"type": "meta", "version": self._version_label})
+                if self._version_label
+                else None
+            )
             total = len(self._clients)
 
         logger.info("[OrbBridge] Orb overlay connected (%d active client(s)).", total)
         try:
             await websocket.send(snapshot)
+            if meta_snapshot:
+                await websocket.send(meta_snapshot)
             await websocket.wait_closed()
         except Exception:
             pass

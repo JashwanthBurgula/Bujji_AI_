@@ -2,10 +2,10 @@
 setlocal EnableExtensions
 
 :: ============================================================================
-:: stop_bujji.bat -- Surgically stop ONLY Bujji's backend & Electron orb
+:: stop_bujji.bat -- Surgically stop ALL Bujji backend & Electron orb trees
 :: Flags:
-::   --backend-only   Stop only the Python wake-word backend
-::   --orb-only       Stop only the Bujji Electron orb process
+::   --backend-only   Stop only the Python backend process tree(s)
+::   --orb-only       Stop only the Bujji Electron orb process tree(s)
 ::   --pause          Pause auto-ensure watchdog until next login / start_bujji
 :: ============================================================================
 
@@ -30,35 +30,55 @@ if "%PAUSE_FLAG%"=="1" (
 
 powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command ^
   "$root = '%ROOT%';" ^
-  "$killed = New-Object System.Collections.Generic.List[int];" ^
+  "$rootLow = $root.ToLower();" ^
+  "$orbPath = (Join-Path $root 'orb').ToLower();" ^
+  "$killed = New-Object System.Collections.Generic.HashSet[int];" ^
+  "function Kill-Tree([int]$procId) {" ^
+  "  if ($procId -le 0 -or $procId -eq $PID) { return }" ^
+  "  if ($killed.Add($procId)) {" ^
+  "    cmd.exe /c \"taskkill /PID $procId /T /F >nul 2>&1\" | Out-Null;" ^
+  "    Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue;" ^
+  "  }" ^
+  "}" ^
   "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" -ErrorAction SilentlyContinue |" ^
   "  Where-Object { $_.CommandLine -and ($_.CommandLine.Contains('orb_guardian.ps1') -or $_.CommandLine.Contains('BUJJI_ORB_GUARDIAN')) -and $_.ProcessId -ne $PID } |" ^
-  "  ForEach-Object { $killed.Add([int]$_.ProcessId); Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue };" ^
+  "  ForEach-Object { Kill-Tree ([int]$_.ProcessId) };" ^
   "$pidFile = Join-Path $root 'Bujji\logs\backend.pid';" ^
   "if ('%STOP_BACKEND%' -eq '1') {" ^
   "  if (Test-Path $pidFile) {" ^
   "    $pidTxt = (Get-Content $pidFile -ErrorAction SilentlyContinue | Select-Object -First 1).Trim();" ^
-  "    if ($pidTxt -match '^\d+$') { $killed.Add([int]$pidTxt); Stop-Process -Id ([int]$pidTxt) -Force -ErrorAction SilentlyContinue }" ^
+  "    if ($pidTxt -match '^\d+$') { Kill-Tree ([int]$pidTxt) }" ^
   "    Remove-Item $pidFile -Force -ErrorAction SilentlyContinue;" ^
   "  }" ^
   "  Get-CimInstance Win32_Process -Filter \"Name='python.exe' OR Name='pythonw.exe'\" -ErrorAction SilentlyContinue |" ^
-  "    Where-Object { $_.CommandLine -and ($_.CommandLine -match 'run\.py') -and ($_.CommandLine -match '--wake') -and (($_.ExecutablePath -like '*Bujji_AI*') -or ($_.CommandLine -like '*Bujji_AI*')) } |" ^
-  "    ForEach-Object { $killed.Add([int]$_.ProcessId); Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue };" ^
+  "    Where-Object {" ^
+  "      $cmd = if ($_.CommandLine) { $_.CommandLine.ToLower() } else { '' };" ^
+  "      $exe = if ($_.ExecutablePath) { $_.ExecutablePath.ToLower() } else { '' };" ^
+  "      ($cmd.Contains('run.py') -or $cmd.Contains('voice_loop.py')) -and ($cmd.Contains($rootLow) -or $cmd.Contains('bujji_ai') -or $exe.Contains('bujji_ai'))" ^
+  "    } |" ^
+  "    ForEach-Object { Kill-Tree ([int]$_.ProcessId) };" ^
   "}" ^
   "if ('%STOP_ORB%' -eq '1') {" ^
-  "  $orbPath = (Join-Path $root 'orb').ToLower();" ^
   "  Get-CimInstance Win32_Process -Filter \"Name='electron.exe'\" -ErrorAction SilentlyContinue |" ^
-  "    Where-Object { ($_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($orbPath)) -or ($_.CommandLine -and $_.CommandLine.ToLower().Contains($orbPath)) } |" ^
-  "    ForEach-Object { $killed.Add([int]$_.ProcessId); Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue };" ^
+  "    Where-Object {" ^
+  "      $cmd = if ($_.CommandLine) { $_.CommandLine.ToLower() } else { '' };" ^
+  "      $exe = if ($_.ExecutablePath) { $_.ExecutablePath.ToLower() } else { '' };" ^
+  "      $exe.StartsWith($orbPath) -or $cmd.Contains($orbPath) -or $cmd.Contains('bujji-orb')" ^
+  "    } |" ^
+  "    ForEach-Object { Kill-Tree ([int]$_.ProcessId) };" ^
   "}" ^
-  "if ($killed.Count -gt 0) {" ^
-  "  $deadline = (Get-Date).AddSeconds(5);" ^
-  "  while ((Get-Date) -lt $deadline) {" ^
-  "    $alive = Get-Process -Id $killed -ErrorAction SilentlyContinue;" ^
-  "    if (-not $alive) { break }" ^
-  "    Start-Sleep -Milliseconds 150;" ^
-  "  }" ^
-  "}"
+  "$deadline = (Get-Date).AddSeconds(6);" ^
+  "while ((Get-Date) -lt $deadline) {" ^
+  "  $remPy = if ('%STOP_BACKEND%' -eq '1') { @(Get-CimInstance Win32_Process -Filter \"Name='python.exe' OR Name='pythonw.exe'\" -ErrorAction SilentlyContinue | Where-Object { $c = if ($_.CommandLine) { $_.CommandLine.ToLower() } else { '' }; ($c.Contains('run.py') -or $c.Contains('voice_loop.py')) -and $c.Contains('bujji_ai') }) } else { @() };" ^
+  "  $remEl = if ('%STOP_ORB%' -eq '1') { @(Get-CimInstance Win32_Process -Filter \"Name='electron.exe'\" -ErrorAction SilentlyContinue | Where-Object { $c = if ($_.CommandLine) { $_.CommandLine.ToLower() } else { '' }; $e = if ($_.ExecutablePath) { $_.ExecutablePath.ToLower() } else { '' }; $e.StartsWith($orbPath) -or $c.Contains($orbPath) -or $c.Contains('bujji-orb') }) } else { @() };" ^
+  "  if (($remPy.Count + $remEl.Count) -eq 0) { break }" ^
+  "  $remPy | ForEach-Object { Kill-Tree ([int]$_.ProcessId) };" ^
+  "  $remEl | ForEach-Object { Kill-Tree ([int]$_.ProcessId) };" ^
+  "  Start-Sleep -Milliseconds 200;" ^
+  "}" ^
+  "$leftPy = if ('%STOP_BACKEND%' -eq '1') { @(Get-CimInstance Win32_Process -Filter \"Name='python.exe' OR Name='pythonw.exe'\" -ErrorAction SilentlyContinue | Where-Object { $c = if ($_.CommandLine) { $_.CommandLine.ToLower() } else { '' }; ($c.Contains('run.py') -or $c.Contains('voice_loop.py')) -and $c.Contains('bujji_ai') }).Count } else { 0 };" ^
+  "$leftEl = if ('%STOP_ORB%' -eq '1') { @(Get-CimInstance Win32_Process -Filter \"Name='electron.exe'\" -ErrorAction SilentlyContinue | Where-Object { $c = if ($_.CommandLine) { $_.CommandLine.ToLower() } else { '' }; $e = if ($_.ExecutablePath) { $_.ExecutablePath.ToLower() } else { '' }; $e.StartsWith($orbPath) -or $c.Contains($orbPath) -or $c.Contains('bujji-orb') }).Count } else { 0 };" ^
+  "Write-Output \"[Bujji] Remaining processes: backend=$leftPy electron=$leftEl\";" ^
+  "if (($leftPy + $leftEl) -gt 0) { exit 1 }"
 
-echo [Bujji] Stopped cleanly.
-exit /b 0
+exit /b %ERRORLEVEL%
