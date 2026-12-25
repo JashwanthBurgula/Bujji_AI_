@@ -93,6 +93,10 @@ class SilenceBasedRecorder:
         self.no_speech_timeout_s = no_speech_timeout_s
         self._vad                = vad or default_vad
         self.device              = device
+        # Honest endpointing timestamps updated on every record() call
+        self.last_endpoint_ms: Optional[float] = None
+        self.last_finalized_monotonic: Optional[float] = None
+        self.last_speech_ended_monotonic: Optional[float] = None
 
     def record(self, no_speech_timeout_s: Optional[float] = None) -> Optional[np.ndarray]:
         """
@@ -128,6 +132,10 @@ class SilenceBasedRecorder:
         speech_frame_count  = 0
         total_frames        = 0
         noise_floor_db      = -54.0
+        last_speech_at: Optional[float] = None
+        self.last_endpoint_ms = None
+        self.last_finalized_monotonic = None
+        self.last_speech_ended_monotonic = None
 
         stream = sd.InputStream(
             samplerate=self.sample_rate,
@@ -187,6 +195,7 @@ class SilenceBasedRecorder:
                         state = "recording"
                         consecutive_silence = 0
                         speech_frame_count  = 1
+                        last_speech_at = time.perf_counter()
                         chunks = list(pre_roll)  # include pre-roll
                         logger.debug(
                             "SilenceBasedRecorder: speech started (rms=%.1fdB, thresh=%.1fdB, floor=%.1fdB)",
@@ -203,6 +212,7 @@ class SilenceBasedRecorder:
                     if is_speech:
                         consecutive_silence = 0
                         speech_frame_count += 1
+                        last_speech_at = time.perf_counter()
                     else:
                         consecutive_silence += 1
 
@@ -252,10 +262,17 @@ class SilenceBasedRecorder:
             return None
 
         audio = np.concatenate(chunks, axis=0).astype(np.float32)
+        now_mono = time.perf_counter()
+        self.last_finalized_monotonic = now_mono
+        self.last_speech_ended_monotonic = last_speech_at
+        if last_speech_at is not None:
+            self.last_endpoint_ms = round(max(0.0, (now_mono - last_speech_at) * 1000.0), 3)
         duration_s = len(audio) / self.sample_rate
         logger.info(
-            "SilenceBasedRecorder: captured %.2f s of audio (speech_frames=%d)",
-            duration_s, speech_frame_count,
+            "SilenceBasedRecorder: captured %.2f s of audio (speech_frames=%d, endpoint_ms=%s)",
+            duration_s,
+            speech_frame_count,
+            self.last_endpoint_ms,
         )
         return audio
 

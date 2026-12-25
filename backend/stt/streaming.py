@@ -345,3 +345,112 @@ class VoskPartialAdapter:
 
     def reset(self) -> None:
         self._rec.Reset()
+
+
+class LiveBargeInMonitor:
+    """Keeps the microphone live during BOTH TTS synthesis and playback for instant barge-in.
+
+    Feeds incoming audio frames into BargeInDetector and fires `on_barge_in(detected_at_mono)`
+    at most once per monitoring window. Accepts an injectable `stream_factory` for deterministic
+    headless testing; gracefully becomes a no-op if no audio input device is available.
+    """
+
+    def __init__(
+        self,
+        *,
+        on_barge_in: Callable[[float], None],
+        sample_rate: int = 16000,
+        chunk_ms: int = 40,
+        rms_threshold_db: float = -30.0,
+        min_consecutive_frames: int = 3,
+        echo_suppressor=None,
+        stream_factory: Optional[Callable] = None,
+    ) -> None:
+        self._on_barge_in = on_barge_in
+        self.sample_rate = sample_rate
+        self.chunk_samples = max(160, int(sample_rate * (chunk_ms / 1000.0)))
+        self._detector = BargeInDetector(
+            sample_rate=sample_rate,
+            rms_threshold_db=rms_threshold_db,
+            min_consecutive_frames=min_consecutive_frames,
+            echo_suppressor=echo_suppressor,
+        )
+        self._stream_factory = stream_factory
+        self._stream = None
+        self._triggered = False
+        self._active = False
+        self.detected_monotonic: Optional[float] = None
+
+    @property
+    def triggered(self) -> bool:
+        return self._triggered
+
+    def feed_audio(self, frame: np.ndarray) -> bool:
+        """Process a single mic frame; fires `on_barge_in` once when sustained speech occurs."""
+        if not self._active or self._triggered:
+            return False
+        if self._detector.feed_frame(frame):
+            self._triggered = True
+            ts = time.perf_counter()
+            self.detected_monotonic = ts
+            try:
+                self._on_barge_in(ts)
+            except Exception as exc:
+                logger.warning("LiveBargeInMonitor callback failed: %s", exc)
+            return True
+        return False
+
+    def start(self) -> bool:
+        """Open the live mic input stream for barge-in detection. Returns True if active."""
+        if self._active:
+            return True
+        self._triggered = False
+        self.detected_monotonic = None
+        self._detector.reset()
+        self._active = True
+
+        def _callback(indata, _frames, _time_info, _status) -> None:
+            self.feed_audio(indata.copy())
+
+        try:
+            if self._stream_factory is not None:
+                self._stream = self._stream_factory(_callback)
+            else:
+                import sounddevice as sd
+
+                self._stream = sd.InputStream(
+                    samplerate=self.sample_rate,
+                    channels=1,
+                    dtype="float32",
+                    blocksize=self.chunk_samples,
+                    callback=_callback,
+                )
+            if hasattr(self._stream, "start"):
+                self._stream.start()
+            return True
+        except Exception as exc:
+            logger.debug("LiveBargeInMonitor unavailable (continuing without live mic): %s", exc)
+            self._stream = None
+            return False
+
+    def stop(self) -> None:
+        """Close the live mic input stream cleanly."""
+        self._active = False
+        stream = self._stream
+        self._stream = None
+        if stream is None:
+            return
+        for method in ("stop", "close"):
+            fn = getattr(stream, method, None)
+            if callable(fn):
+                try:
+                    fn()
+                except Exception:
+                    pass
+
+    def __enter__(self) -> "LiveBargeInMonitor":
+        self.start()
+        return self
+
+    def __exit__(self, _exc_type, _exc, _tb) -> None:
+        self.stop()

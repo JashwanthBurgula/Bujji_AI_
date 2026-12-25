@@ -4,6 +4,7 @@ voice/metrics_store.py -- SQLite persistence and p50/p95 reporting for voice tur
 Records real per-stage timings (first partial, endpoint, final STT, route, LLM first token,
 first audio, barge-in stop, total turn) so p50/p95 numbers are always measured from stored runs.
 Uses WAL mode and a per-instance lock for safe concurrent writes from the voice pipeline.
+Exact stage start/end definitions live in docs/LATENCY_DEFINITIONS.md.
 
 CLI usage:
     python -m voice.metrics_store [--db PATH] [--limit 200]

@@ -261,6 +261,11 @@ class TurnManager:
             return self._active_token.turn_id if self._active_token else 0
 
     @property
+    def active_token(self) -> Optional[TurnToken]:
+        with self._lock:
+            return self._active_token
+
+    @property
     def active_task_id(self) -> str:
         with self._lock:
             return self._active_token.task_id if self._active_token else ""
