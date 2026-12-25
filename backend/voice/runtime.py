@@ -53,8 +53,46 @@ from voice.turn_manager import TurnManager
 logger = logging.getLogger("bujji.voice.runtime")
 
 _DEFAULT_VOSK_REL = Path("models") / "vosk-model-small-en-in"
-_BARGE_KEYWORDS = ("stop", "bujji", "wait", "aapu", "cancel")
-_BARGE_KEYWORD_GRAMMAR = '["stop", "bujji", "wait", "aapu", "cancel", "[unk]"]'
+# Verified in vosk-model-small-en-in dictionary ('bujji' itself is OOV and silently ignored by Vosk!)
+_WAKE_BARGE_ALIASES = ("boogie", "bogie", "buggy", "pudgy", "budge")
+_BARGE_KEYWORDS = _WAKE_BARGE_ALIASES + ("stop", "wait", "cancel", "pause")
+_BARGE_KEYWORD_GRAMMAR = (
+    '["boogie", "bogie", "buggy", "pudgy", "budge", "stop", "wait", "cancel", "pause", "[unk]"]'
+)
+_RESUME_PHRASES = frozenset({
+    "continue", "resume", "go on", "keep going", "carry on",
+    "continue please", "please continue", "resume please", "please resume",
+    "go ahead continue",
+})
+
+
+def canonicalize_barge_keyword(raw_kw: str) -> str:
+    """Map Vosk phonetic alias ('boogie'/'buggy'/'pudgy'...) back to canonical 'bujji'."""
+    tok = (raw_kw or "").strip().lower()
+    if tok in _WAKE_BARGE_ALIASES:
+        return "bujji"
+    return tok
+
+
+def is_resume_command(text: str) -> bool:
+    """True when the operator asks Bujji to resume a paused reply or task."""
+    import re as _re
+
+    cleaned = _re.sub(r"[.,!?;:]+", "", (text or "").strip().lower())
+    cleaned = _re.sub(r"\s+", " ", cleaned)
+    return cleaned in _RESUME_PHRASES
+
+
+def get_operator_ack_phrase() -> str:
+    """Build crisp pause acknowledgement using configured OWNER_NAME."""
+    owner = (
+        os.environ.get("OWNER_NAME", "").strip()
+        or os.environ.get("BUJJI_DEFAULT_USER", "").strip()
+        or "Jashwanth"
+    )
+    if owner.lower() in {"your-name-here", "user", "default"}:
+        return "Yes? I'm listening."
+    return f"Yes, {owner}?"
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -115,7 +153,7 @@ def load_vosk_keyword_checker(model_path: Optional[Path] = None) -> Optional[Cal
             txt = str(data.get("text", "")).strip().lower()
         for kw in _BARGE_KEYWORDS:
             if kw in txt.split():
-                return kw
+                return canonicalize_barge_keyword(kw)
         return None
 
     return _spot
@@ -184,20 +222,36 @@ class BargeInGate:
             self._burst.clear()
 
     def evaluate_frame(self, cleaned_frame: np.ndarray) -> bool:
-        """Return True ONLY when all safety, echo-margin, duration, and keyword gates pass."""
+        """Return True ONLY when all safety, echo-margin, duration, and keyword gates pass.
+
+        - IDLE / LISTENING / THINKING: NEVER triggers (0 self-interrupts).
+        - SPEAKING: requires first_audio + grace_ms + echo margin + duration + keyword (when enabled).
+        - ACTING: keyword-ONLY interrupt ('bujji'/'stop'/'wait'/'cancel'/'pause') so long tools
+          pause cleanly when called without ever firing on room noise.
+        """
         state = self.turn_manager.state
         with self._lock:
             first_mono = self._first_audio_mono
 
-        after_fa = first_mono is not None
-        if state != TurnState.SPEAKING or not after_fa:
-            with self._lock:
-                self._streak = 0
-                self._burst.clear()
-            return False
-
-        elapsed_ms = (time.perf_counter() - first_mono) * 1000.0
-        if elapsed_ms < self.grace_ms:
+        if state == TurnState.SPEAKING:
+            after_fa = first_mono is not None
+            if not after_fa:
+                with self._lock:
+                    self._streak = 0
+                    self._burst.clear()
+                return False
+            elapsed_ms = (time.perf_counter() - first_mono) * 1000.0
+            if elapsed_ms < self.grace_ms:
+                with self._lock:
+                    self._streak = 0
+                    self._burst.clear()
+                return False
+            require_kw_now = self.require_keyword
+        elif state == TurnState.ACTING:
+            after_fa = False
+            # Always require explicit keyword during ACTING tasks (never raw noise!)
+            require_kw_now = True
+        else:
             with self._lock:
                 self._streak = 0
                 self._burst.clear()
@@ -233,17 +287,21 @@ class BargeInGate:
 
         kw_result = "skipped"
         triggered = True
-        if self.require_keyword:
+        if require_kw_now:
             if self._keyword_checker is not None:
                 matched = self._keyword_checker(burst_audio, self.sample_rate)
                 kw_result = matched or "no_match"
                 triggered = matched is not None
                 self.last_keyword = matched
             else:
-                # Safe fallback when keyword spotter unavailable: require +10 dB over echo gate
-                strong_thresh = effective_thresh_db + 10.0
-                kw_result = "unavailable_strict_db"
-                triggered = cleaned_db >= strong_thresh
+                # During ACTING without keyword spotter, fail closed (never interrupt blindly)
+                if state == TurnState.ACTING:
+                    kw_result = "unavailable_acting_blocked"
+                    triggered = False
+                else:
+                    strong_thresh = effective_thresh_db + 10.0
+                    kw_result = "unavailable_strict_db"
+                    triggered = cleaned_db >= strong_thresh
 
         logger.info(
             "barge_decision state=%s after_first_audio=%s erle_db=%.1f mic_db=%.1f "
@@ -380,6 +438,9 @@ class RealtimeVoiceRuntime:
         self.last_spoken_reply: str = ""
         self.last_spoke_at_mono: Optional[float] = None
         self.post_tts_cooldown_ms: float = max(0.0, _env_float("BUJJI_POST_TTS_COOLDOWN_MS", 650.0))
+        self._paused_reply: str = ""
+        self._paused_task: str = ""
+        self._last_interrupt_keyword: Optional[str] = None
 
         db_override = os.environ.get("TURN_METRICS_DB_PATH", "").strip() or None
         self.metrics_store = metrics_store or TurnMetricsStore(db_path=db_override)
@@ -473,10 +534,14 @@ class RealtimeVoiceRuntime:
         def _barge_in_cb(_ts_mono: float) -> None:
             if self._killed.is_set():
                 return
-            # Strict invariant: NEVER barge in outside SPEAKING or before first_audio
-            if self.turn_manager.state != TurnState.SPEAKING:
+            # Strict invariant: pause only on SPEAKING (after grace) or keyword-verified ACTING
+            if self.turn_manager.state not in (TurnState.SPEAKING, TurnState.ACTING):
                 return
-            self.turn_manager.handle_barge_in(reason="aec_user_speech")
+            kw = self.barge_in_gate.last_keyword or "stop"
+            self._last_interrupt_keyword = kw
+            if self.last_spoken_reply and self.turn_manager.state == TurnState.SPEAKING:
+                self._paused_reply = self.last_spoken_reply
+            self.turn_manager.handle_barge_in(reason=f"keyword_{kw}")
 
         self.barge_in_monitor = LiveBargeInMonitor(
             on_barge_in=_barge_in_cb,
@@ -584,6 +649,26 @@ class RealtimeVoiceRuntime:
             except Exception:
                 pass
         return ev
+
+    def save_paused_context(self, *, reply_text: str = "", task_text: str = "") -> None:
+        if reply_text:
+            self._paused_reply = reply_text.strip()
+        if task_text:
+            self._paused_task = task_text.strip()
+
+    def has_paused_context(self) -> bool:
+        return bool(self._paused_reply or self._paused_task)
+
+    def pop_paused_context(self) -> tuple[str, str]:
+        r, t = self._paused_reply, self._paused_task
+        self._paused_reply = ""
+        self._paused_task = ""
+        return r, t
+
+    def consume_interrupt_keyword(self) -> Optional[str]:
+        kw = self._last_interrupt_keyword
+        self._last_interrupt_keyword = None
+        return kw
 
     def record_spoken_reply(self, text: str) -> None:
         """Remember the last spoken reply so low-confidence speaker echo tails can be rejected."""
@@ -833,6 +918,20 @@ def run_s1_continuous_session(
             if tm.check_timeout():
                 print("  [Bujji] Silence timeout — returning to standby.")
                 break
+            _int_kw = runtime.consume_interrupt_keyword()
+            if _int_kw == "bujji" and deliver_audio_fn is not None:
+                try:
+                    _ack_txt = get_operator_ack_phrase()
+                    _ack_wav = (
+                        synthesize_fn(tts_manager, text=_ack_txt, language="en", speaker=speaker, wake_mode=True)
+                        if synthesize_fn is not None
+                        else tts_manager.generate_speech(text=_ack_txt, language="en", speaker_profile=speaker)
+                    )
+                    if _ack_wav:
+                        deliver_audio_fn(_ack_wav, orb=orb, use_echo_suppressor=False)
+                        runtime.record_spoken_reply(_ack_txt)
+                except Exception:
+                    pass
             runtime.wait_post_tts_cooldown()
             runtime.begin_partial_turn()
             audio = recorder.record()

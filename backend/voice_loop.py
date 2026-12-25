@@ -404,18 +404,34 @@ def _deliver_reply(
         )
 
         def _on_barge(detected_mono: float) -> None:
-            if barge_fired.is_set() or turn_manager.state != TurnState.SPEAKING:
+            if barge_fired.is_set() or turn_manager.state not in (TurnState.SPEAKING, TurnState.ACTING):
                 return
             barge_fired.set()
             if cancel_event is not None:
                 cancel_event.set()
-            ev = turn_manager.handle_barge_in(reason="live_speech", language=lang)
+            kw = getattr(barge_gate, "last_keyword", None) or "stop"
+            if s1_runtime is not None and hasattr(s1_runtime, "save_paused_context") and reply:
+                s1_runtime.save_paused_context(reply_text=reply)
+            ev = turn_manager.handle_barge_in(reason=f"keyword_{kw}", language=lang)
             logger.info(
-                "live_barge_in task_id=%s stop_ms=%.2f prev_state=%s",
+                "live_barge_in task_id=%s stop_ms=%.2f prev_state=%s keyword=%s",
                 ev.task_id,
                 ev.stop_latency_ms or 0.0,
                 ev.from_state.value,
+                kw,
             )
+            if kw == "bujji" and s1_runtime is not None:
+                from voice.runtime import get_operator_ack_phrase
+
+                try:
+                    ack_txt = get_operator_ack_phrase()
+                    ack_wav = _synthesize_speech_responsive(
+                        tts_manager, text=ack_txt, language="en", speaker=speaker, wake_mode=True
+                    )
+                    if ack_wav:
+                        _deliver_audio(ack_wav, orb=orb, use_echo_suppressor=False)
+                except Exception:
+                    pass
 
         # Wait until TTS actually starts playing before marking first_audio / arming barge-in
         orig_on_fa = getattr(tts_streamer, "_on_first_audio", None)
@@ -538,6 +554,30 @@ def _run_turn(
     lang = result.language
     print(f'  [You ({lang.upper()})] {text}')
     logger.info('Turn %d: STT OK lang=%s conf=%.2f text=%r', turn, lang, result.confidence, text[:60])
+
+    # S1.3 Resume paused reply/task when user says "continue" / "resume"
+    if s1_runtime is not None and hasattr(s1_runtime, "has_paused_context") and s1_runtime.has_paused_context():
+        from voice.runtime import is_resume_command
+
+        if is_resume_command(text):
+            paused_reply, paused_task = s1_runtime.pop_paused_context()
+            resume_text = paused_reply or (f"Resuming {paused_task}." if paused_task else "Continuing where we left off.")
+            print(f'\n  [Bujji ({lang.upper()})] {resume_text}\n')
+            _deliver_reply(
+                resume_text,
+                lang=lang,
+                tts_manager=tts_manager,
+                speaker=speaker,
+                wake_mode=wake_mode,
+                orb=orb,
+                timings=timings,
+                turn_manager=turn_manager,
+                tts_streamer=tts_streamer,
+                endpoint_monotonic=endpoint_monotonic,
+                cancel_event=cancel_event,
+                s1_runtime=s1_runtime,
+            )
+            return True
 
     # S1.2 echo-tail rejection: drop low-conf captures matching Bujji's last spoken reply
     if s1_runtime is not None and hasattr(s1_runtime, "is_echo_tail"):
