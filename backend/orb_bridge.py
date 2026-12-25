@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_ORB_HOST = "127.0.0.1"
 DEFAULT_ORB_PORT = 8765
-VALID_ORB_STATES = frozenset({"idle", "listening", "thinking", "acting", "speaking"})
+VALID_ORB_STATES = frozenset({"idle", "listening", "thinking", "acting", "speaking", "error"})
 _LEVEL_THROTTLE_S = 0.030  # ~33 Hz cap for continuous RMS level updates
 
 

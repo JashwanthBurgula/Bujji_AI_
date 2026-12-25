@@ -21,25 +21,50 @@
       justify-content: center;
     }
     #orbCanvas {
-      width: 360px;
-      height: 360px;
+      width: 180px;
+      height: 180px;
       display: block;
       pointer-events: none;
     }
-    #transcriptPill {
+    #stateBadge {
       position: fixed;
-      bottom: 10px;
+      top: 8px;
       left: 50%;
       transform: translateX(-50%);
-      max-width: 332px;
-      padding: 5px 12px;
+      padding: 2px 9px;
       border-radius: 999px;
-      background: rgba(14, 12, 26, 0.78);
-      border: 1px solid rgba(255, 195, 77, 0.32);
+      background: rgba(14, 12, 26, 0.85);
+      border: 1px solid rgba(255, 195, 77, 0.45);
+      color: #ffe29a;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+    }
+    #stateBadge.visible { opacity: 1; }
+    #stateBadge.state-listening { border-color: rgba(77, 238, 234, 0.7); color: #7ef9f6; }
+    #stateBadge.state-thinking  { border-color: rgba(126, 94, 255, 0.8); color: #c7b8ff; }
+    #stateBadge.state-acting    { border-color: rgba(255, 148, 64, 0.85); color: #ffbe85; }
+    #stateBadge.state-speaking  { border-color: rgba(228, 72, 245, 0.8); color: #f6b3ff; }
+    #stateBadge.state-error     { border-color: rgba(255, 77, 79, 0.95); color: #ff9c9e; }
+    #transcriptPill {
+      position: fixed;
+      bottom: 6px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: 168px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(14, 12, 26, 0.82);
+      border: 1px solid rgba(255, 195, 77, 0.35);
       color: #f4f2ff;
       font-family: "Segoe UI", system-ui, sans-serif;
-      font-size: 12px;
-      line-height: 1.3;
+      font-size: 10px;
+      line-height: 1.25;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -56,6 +81,7 @@
   </style>
 </head>
 <body>
+  <div id="stateBadge" aria-live="polite"></div>
   <canvas id="orbCanvas"></canvas>
   <div id="transcriptPill" aria-live="polite"></div>
   <script src="renderer.js"></script>

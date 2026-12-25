@@ -58,8 +58,9 @@ const TRAY_ICON_PATH = path.join(__dirname, 'assets', 'tray-icon.png');
 const IS_DEMO_MODE = process.argv.includes('--demo') || process.env.BUJJI_ORB_DEMO === '1';
 const NO_TRAY_MODE = process.argv.includes('--no-tray') || process.env.BUJJI_ORB_NO_TRAY === '1';
 
-const WINDOW_SIZE = 360;
-const BOTTOM_MARGIN = 24;
+const WINDOW_SIZE = 180;
+const BOTTOM_MARGIN = 18;
+const RIGHT_MARGIN = 18;
 
 function logOrb(level, message) {
   try {
@@ -111,6 +112,7 @@ function getStatusText() {
     thinking: 'Status: Thinking...',
     acting: 'Status: Working...',
     speaking: 'Status: Speaking...',
+    error: 'Status: Error',
   };
   return labels[orbState] || `Status: ${orbState}`;
 }
@@ -196,7 +198,8 @@ function calculatePosition() {
   const primaryDisplay = screen.getPrimaryDisplay();
   const { width: screenWidth, height: screenHeight, x: screenX, y: screenY } = primaryDisplay.workArea;
 
-  const x = Math.round(screenX + (screenWidth - WINDOW_SIZE) / 2);
+  // Compact bottom-right corner overlay so center-screen content is never blocked
+  const x = Math.round(screenX + screenWidth - WINDOW_SIZE - RIGHT_MARGIN);
   const y = Math.round(screenY + screenHeight - WINDOW_SIZE - BOTTOM_MARGIN);
   return { x, y };
 }

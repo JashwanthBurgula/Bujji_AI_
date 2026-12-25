@@ -751,12 +751,21 @@ def _run_turn(
             timings['llm'] = time.time() - t0
             print(f'  [SmartAction: {tool_name}] {reply}')
         else:
+            # Non-blocking instant mother-voice ack while LLM thinks (skipped silently if uncached)
             ack_enabled = os.environ.get(
-                "BUJJI_ENABLE_ACK_FILLER", "0"
+                "BUJJI_ENABLE_ACK_FILLER", "1" if wake_mode else "0"
             ).strip().lower() in {"1", "true", "yes", "on"}
-            if ack_enabled and mother_enabled and not hybrid_turn_manager.is_acknowledging() and hybrid_turn_manager.should_acknowledge(text, tool_name=None):
-                logger.info("Turn %d: Queuing early Mother Voice acknowledgement before LLM", turn)
-                hybrid_turn_manager.play_acknowledgement(language=lang, is_working=True)
+            if (
+                ack_enabled
+                and mother_enabled
+                and not hybrid_turn_manager.is_acknowledging()
+                and hybrid_turn_manager.should_acknowledge(text, tool_name=None)
+            ):
+                try:
+                    logger.info("Turn %d: Queuing early Mother Voice acknowledgement before LLM", turn)
+                    hybrid_turn_manager.play_acknowledgement(language=lang, is_working=True)
+                except Exception as ack_err:
+                    logger.debug("Non-blocking ack skipped: %s", ack_err)
             t0 = time.time()
             reply = llm.generate(
                 user_message=text,
@@ -770,6 +779,16 @@ def _run_turn(
     if turn_manager is not None:
         turn_manager.record_stage_latency("llm_first_token_ms", timings.get('llm', 0.0) * 1000.0)
     spoken_lang = "te" if any("\u0C00" <= ch <= "\u0C7F" for ch in reply) else lang
+    # Surface honest action failures visually on Orb error state
+    _low_reply = (reply or "").lower()
+    if orb is not None and any(
+        marker in _low_reply
+        for marker in ("didn't open that", "could not verify", "couldn't open", "could not display")
+    ):
+        try:
+            orb.send("error", 0.35)
+        except Exception:
+            pass
     print(f'\n  [Bujji ({spoken_lang.upper()})] {reply}\n')
     if session is not None:
         session.add_turn(user_text=text, assistant_text=reply, language=spoken_lang, tool_name=tool_name)

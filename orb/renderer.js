@@ -15,19 +15,21 @@ const { ipcRenderer } = (typeof window !== 'undefined' && window.require)
   ? window.require('electron')
   : { ipcRenderer: null };
 
-const SIZE = 360;
+const SIZE = 360; // Logical drawing space (mandala geometry stays untouched)
+const DISPLAY_SIZE = 180; // Compact corner window size
 const CENTER = SIZE / 2;
+const SCALE_FACTOR = DISPLAY_SIZE / SIZE;
 const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 const TARGET_FRAME_MS = 1000 / 30; // 30 FPS smooth pacing to keep GPU < 3%
 
 const canvas = document.getElementById('orbCanvas');
-canvas.width = Math.round(SIZE * dpr);
-canvas.height = Math.round(SIZE * dpr);
-canvas.style.width = `${SIZE}px`;
-canvas.style.height = `${SIZE}px`;
+canvas.width = Math.round(DISPLAY_SIZE * dpr);
+canvas.height = Math.round(DISPLAY_SIZE * dpr);
+canvas.style.width = `${DISPLAY_SIZE}px`;
+canvas.style.height = `${DISPLAY_SIZE}px`;
 
 const ctx = canvas.getContext('2d', { alpha: true });
-ctx.scale(dpr, dpr);
+ctx.scale(dpr * SCALE_FACTOR, dpr * SCALE_FACTOR);
 
 // State tracking
 let currentState = 'idle';
@@ -444,10 +446,16 @@ function renderLoop(now) {
     amberSpeed = 1.40;
     magentaSpeed = -1.20;
     violetSpeed = 1.10;
+  } else if (currentState === 'error') {
+    baseAmp = 9.0 + 4.0 * Math.abs(Math.sin(globalTime * 6.0));
+    amberSpeed = 0.25;
+    magentaSpeed = -0.25;
+    violetSpeed = 0.25;
   }
 
-  // Ribbon 1: Flame Amber
-  drawRibbonBundle(COLORS.amber, 90, baseAmp, 2.0, amberSpeed, 0.0, stateAlpha);
+  // Ribbon 1: Flame Amber (switches to red in error state)
+  const r1 = currentState === 'error' ? { r: 255, g: 77, b: 79 } : COLORS.amber;
+  drawRibbonBundle(r1, 90, baseAmp, 2.0, amberSpeed, 0.0, stateAlpha);
   // Ribbon 2: Luminous Magenta
   drawRibbonBundle(COLORS.magenta, 87, baseAmp * 0.88, 3.0, magentaSpeed, 2.1, stateAlpha);
   // Ribbon 3: Royal Violet
@@ -499,9 +507,27 @@ if (ipcRenderer) {
   });
 }
 
+const stateBadge = document.getElementById('stateBadge');
+const STATE_LABELS = {
+  idle: '',
+  listening: 'Listening',
+  thinking: 'Thinking',
+  acting: 'Working',
+  speaking: 'Speaking',
+  error: 'Error',
+};
+
+function updateStateBadge(state) {
+  if (!stateBadge) return;
+  const label = STATE_LABELS[state] || '';
+  stateBadge.textContent = label;
+  stateBadge.className = label ? `visible state-${state}` : '';
+}
+
 function setOrbState(state, level = 0.0) {
   currentState = state;
   targetLevel = Math.max(0.0, Math.min(1.0, level));
+  updateStateBadge(state);
 
   if (ipcRenderer && state !== lastReportedState) {
     lastReportedState = state;
