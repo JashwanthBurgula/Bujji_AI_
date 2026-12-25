@@ -41,6 +41,7 @@ import gc
 import io
 import logging
 import os
+import threading
 import time
 import asyncio
 from pathlib import Path
@@ -706,14 +707,29 @@ def _run_turn(
             timings['tts'] = time.time() - t0
             _deliver_audio(wav_bytes, orb=orb, use_echo_suppressor=not wake_mode)
             return True
-    # Tool routing
+    # Tool routing (supports simple compound "open X and tell me Y" so both run!)
     t0 = time.time()
     tool_result: Optional[str] = None
     tool_name:   Optional[str] = None
-    route = tool_router.route(text)
-    if route:
-        tool_name, tool_result = route
-        print(f'  [Tool: {tool_name}] {tool_result}')
+    _compound_tail: Optional[str] = None
+    import re as _re_cmp
+
+    _cmp_match = _re_cmp.match(
+        r"^(?P<head>(?:open|launch)\s+[^,]+?)\s+and\s+(?P<tail>(?:tell\s+me|what\s+is|what'?s|give\s+me|explain|share).+)$",
+        text.strip(),
+        flags=_re_cmp.IGNORECASE,
+    )
+    if _cmp_match:
+        _head_route = tool_router.route(_cmp_match.group("head").strip())
+        if _head_route:
+            tool_name, tool_result = _head_route
+            _compound_tail = _cmp_match.group("tail").strip()
+            print(f'  [Tool: {tool_name}] {tool_result}')
+    if tool_result is None:
+        route = tool_router.route(text)
+        if route:
+            tool_name, tool_result = route
+            print(f'  [Tool: {tool_name}] {tool_result}')
     timings['tool'] = time.time() - t0
     if turn_manager is not None:
         turn_manager.record_stage_latency("route_ms", timings['tool'] * 1000.0)
@@ -755,7 +771,20 @@ def _run_turn(
             except Exception as e:
                 logger.warning('Turn %d: LTM.load_context failed: %s', turn, e)
     timings['memory'] = time.time() - t0
-    if tool_result:
+    if tool_result and _compound_tail:
+        # Compound "open X and tell me Y": execute X AND answer Y in one reply
+        t0 = time.time()
+        tail_reply = llm.generate(
+            user_message=_compound_tail,
+            history=history,
+            extra_context=extra_context,
+            tool_result=None,
+            tool_name=None,
+            detected_language=lang,
+        )
+        timings['llm'] = time.time() - t0
+        reply = f"{tool_result} {tail_reply}".strip()
+    elif tool_result:
         reply = tool_result
         timings['llm'] = 0.0
     else:

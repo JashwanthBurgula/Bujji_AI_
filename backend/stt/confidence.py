@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from enum import Enum
 from typing import Optional
 
@@ -54,6 +55,30 @@ def _read_float_env(name: str, default: float) -> float:
         return default
 
 
+_DESTRUCTIVE_RE = re.compile(
+    r"\b(?:delete|remove|erase|format|wipe|shutdown|shut\s+down|restart|reboot|kill|"
+    r"terminate|send|message|text|whatsapp|call|email|pay|buy|book|transfer|pampu)\b",
+    re.IGNORECASE,
+)
+
+_KNOWN_SAFE_CMD_RE = re.compile(
+    r"^(?:open|launch|what\s+time|what'?s\s+the\s+time|time\b|tell\s+me\s+a\s+joke|"
+    r"tell\s+me\s+(?:five|three|\d+)\s+facts|battery|volume|brightness|mute|unmute|pause|resume)",
+    re.IGNORECASE,
+)
+
+
+def is_destructive_action(text: str) -> bool:
+    """True when an utterance triggers an external, irreversible, or destructive action."""
+    return bool(_DESTRUCTIVE_RE.search(text or ""))
+
+
+def is_known_safe_command(text: str) -> bool:
+    """True for clear, safe, non-destructive commands (open YouTube, joke, time, media)."""
+    t = (text or "").strip()
+    return bool(t and _KNOWN_SAFE_CMD_RE.match(t) and not is_destructive_action(t))
+
+
 def get_confidence_thresholds() -> tuple[float, float]:
     """Return (min_threshold, high_threshold) from env with safe defaults (0.55, 0.75)."""
     low = _read_float_env("BUJJI_STT_MIN_CONFIDENCE", 0.55)
@@ -73,13 +98,23 @@ def evaluate_confidence(
     min_threshold: Optional[float] = None,
     high_threshold: Optional[float] = None,
 ) -> ConfidenceDecision:
-    """Classify an STT result into ACT, ECHO_CONFIRM, ANSWER, or ASK_REPEAT and log it."""
+    """Classify an STT result into ACT, ECHO_CONFIRM, ANSWER, or ASK_REPEAT and log it.
+
+    Policy:
+      - conf < min_threshold (0.55) -> ASK_REPEAT (never sent to LLM)
+      - clear known safe commands (open YouTube, tell me a joke, time) at conf >= 0.65 -> ACT
+      - destructive/high-impact actions in [min, high) OR actions with conf < 0.65 -> ECHO_CONFIRM
+      - chat in [min, high) -> ANSWER
+      - conf >= high_threshold (0.75) -> ACT
+    """
     env_low, env_high = get_confidence_thresholds()
     low = env_low if min_threshold is None else min_threshold
     high = env_high if high_threshold is None else high_threshold
     conf = 0.0 if confidence is None else max(0.0, min(1.0, float(confidence)))
     lang = "te" if (language or "").lower().startswith("te") else "en"
     clean_text = (text or "").strip()
+    destructive = is_destructive_action(clean_text)
+    safe_known = is_known_safe_command(clean_text)
 
     if conf < low:
         prompt = (
@@ -96,8 +131,18 @@ def evaluate_confidence(
             spoken_prompt=prompt,
             reason=f"conf={conf:.2f} < min={low:.2f}",
         )
+    elif safe_known and conf >= 0.65:
+        decision = ConfidenceDecision(
+            tier=ConfidenceTier.ACT,
+            confidence=conf,
+            is_action=is_action,
+            language=lang,
+            should_call_llm=True,
+            spoken_prompt=None,
+            reason=f"safe_known conf={conf:.2f} >= 0.65",
+        )
     elif conf < high:
-        if is_action:
+        if is_action and (destructive or conf < 0.65):
             prompt = (
                 f"Meeru '{clean_text}' annara? Confirm cheyandi."
                 if lang == "te"
@@ -110,7 +155,17 @@ def evaluate_confidence(
                 language=lang,
                 should_call_llm=False,
                 spoken_prompt=prompt,
-                reason=f"action conf={conf:.2f} in [{low:.2f}, {high:.2f})",
+                reason=f"action conf={conf:.2f} destructive={destructive}",
+            )
+        elif is_action:
+            decision = ConfidenceDecision(
+                tier=ConfidenceTier.ACT,
+                confidence=conf,
+                is_action=True,
+                language=lang,
+                should_call_llm=True,
+                spoken_prompt=None,
+                reason=f"non_destructive action conf={conf:.2f} >= 0.65",
             )
         else:
             decision = ConfidenceDecision(

@@ -37,6 +37,9 @@ _RETRY_EXCEPTIONS = (Exception,)
 _MAX_TOOL_ROUNDS = 3
 
 
+GEMINI_HTTP_TIMEOUT_MS = 10000  # Google GenAI API minimum deadline is 10s (6000ms returns HTTP 400)
+
+
 class GeminiLLM:
     """
     Gemini-backed implementation of Bujji's common LLM interface.
@@ -98,7 +101,7 @@ class GeminiLLM:
         return genai.Client(
             api_key=key,
             http_options=types.HttpOptions(
-                timeout=6000,
+                timeout=GEMINI_HTTP_TIMEOUT_MS,
                 retry_options=types.HttpRetryOptions(attempts=1),
             ),
         )

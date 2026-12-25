@@ -139,3 +139,104 @@ def test_context_summariser_runs_in_background_without_blocking_turn():
     assert ok is True
     assert started.wait(timeout=1.0)
     assert elapsed_ms < 1200.0, f"Turn blocked on summariser ({elapsed_ms:.1f}ms)!"
+
+
+def test_deliver_reply_with_streaming_tts_end_to_end(tmp_path: Path):
+    """Regression: voice_loop._deliver_reply must never crash with missing 'threading'."""
+    import voice_loop
+    from tts.streamer import StreamingTTSPlayer
+    from voice.contracts import TurnState
+    from voice.metrics_store import TurnMetricsStore
+    from voice.turn_manager import TurnManager
+
+    played = []
+    store = TurnMetricsStore(db_path=tmp_path / "deliver.db")
+    tm = TurnManager(metrics_store=store)
+    tm.open_session(language="en")
+    tm.transition(TurnState.THINKING)
+
+    player = StreamingTTSPlayer(
+        synthesize_fn=lambda text, _lang: f"WAV:{text}".encode("utf-8"),
+        play_fn=lambda wav, _ev: played.append(wav.decode("utf-8")),
+        on_first_audio=lambda tid, ms: tm.record_stage_latency("first_audio_ms", ms) if tm.is_turn_active(tid) else None,
+    )
+    try:
+        timings: dict[str, float] = {}
+        with patch("stt.streaming.LiveBargeInMonitor.start", return_value=False):
+            voice_loop._deliver_reply(
+                "Hello Jashwanth. I am speaking cleanly now.",
+                lang="en",
+                tts_manager=MagicMock(),
+                speaker=MagicMock(),
+                wake_mode=True,
+                timings=timings,
+                turn_manager=tm,
+                tts_streamer=player,
+                endpoint_monotonic=time.perf_counter() - 0.05,
+                cancel_event=tm.active_token.cancel_event,
+            )
+        tm.finish_turn(outcome="completed")
+        assert len(played) >= 1
+        rec = store.fetch_recent(limit=1)[0]
+        assert rec.first_audio_ms is not None and rec.first_audio_ms >= 40.0
+    finally:
+        player.shutdown()
+
+
+def test_gemini_http_timeout_at_least_10s():
+    from llm.gemini import GEMINI_HTTP_TIMEOUT_MS, GeminiLLM
+
+    assert GEMINI_HTTP_TIMEOUT_MS >= 10000
+    captured = {}
+
+    class _FakeHttpOptions:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    with patch("llm.gemini.get_gemini_pool") as mock_pool_fn, \
+         patch("llm.gemini.types.HttpOptions", _FakeHttpOptions), \
+         patch("llm.gemini.genai.Client") as mock_client:
+        fake_pool = MagicMock()
+        fake_pool.pool_size = 1
+        fake_pool.get_key.return_value = None
+        mock_pool_fn.return_value = fake_pool
+        GeminiLLM(api_key="test-key-placeholder", model="gemini-3.5-flash-lite", client=MagicMock())._create_genai_client("test-key-placeholder")
+        assert mock_client.called
+        assert captured.get("timeout", 0) >= 10000
+
+
+def test_compound_open_youtube_and_tell_me_a_joke_executes_both():
+    import numpy as np
+    import voice_loop
+
+    fake_stt = MagicMock()
+    fake_res = MagicMock()
+    fake_res.accepted = True
+    fake_res.rejection_reason = ""
+    fake_res.text = "open YouTube and tell me a joke"
+    fake_res.language = "en"
+    fake_res.confidence = 0.72
+    fake_res.is_ambiguous = False
+    fake_stt.transcribe_numpy.return_value = fake_res
+
+    fake_llm = MagicMock()
+    fake_llm.generate.return_value = "Why did the dev go broke? He used up all his cache."
+    spoken_texts = []
+
+    with patch.object(voice_loop.tool_router, "route", return_value=("action_engine", "Opening YouTube.")), \
+         patch.object(voice_loop, "_synthesize_speech_responsive", side_effect=lambda *_a, **kw: (spoken_texts.append(kw["text"]), b"WAV")[1]), \
+         patch.object(voice_loop, "_deliver_audio"):
+        ok = voice_loop._run_turn(
+            audio=np.zeros(1600, dtype=np.float32),
+            stt=fake_stt,
+            llm=fake_llm,
+            tts_manager=MagicMock(),
+            speaker=MagicMock(),
+            turn=1,
+            debug_timing=False,
+        )
+
+    assert ok is True
+    fake_llm.generate.assert_called_once()
+    assert "Opening YouTube." in spoken_texts[0]
+    assert "cache" in spoken_texts[0]

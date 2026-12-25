@@ -165,9 +165,10 @@ def test_vocab_loader_and_prompt_builder(tmp_path: Path):
     [
         (0.90, True, "en", ConfidenceTier.ACT, True),
         (0.75, False, "te", ConfidenceTier.ACT, True),
-        (0.65, True, "en", ConfidenceTier.ECHO_CONFIRM, False),
-        (0.65, True, "te", ConfidenceTier.ECHO_CONFIRM, False),
-        (0.65, False, "en", ConfidenceTier.ANSWER, True),
+        (0.65, True, "en", ConfidenceTier.ACT, True),          # safe known 'open youtube' >= 0.65 acts
+        (0.60, True, "en", ConfidenceTier.ECHO_CONFIRM, False), # < 0.65 action echo-confirms
+        (0.60, True, "te", ConfidenceTier.ECHO_CONFIRM, False),
+        (0.60, False, "en", ConfidenceTier.ANSWER, True),
         (0.55, False, "te", ConfidenceTier.ANSWER, True),
         (0.44, True, "te", ConfidenceTier.ASK_REPEAT, False),
         (0.36, False, "te", ConfidenceTier.ASK_REPEAT, False),
@@ -188,6 +189,20 @@ def test_confidence_three_tiers_and_logging(conf, is_action, lang, expected_tier
     assert dec.tier == expected_tier
     assert dec.should_call_llm is expect_llm
     assert any("task-xyz" in r.getMessage() and expected_tier.value in r.getMessage() for r in caplog.records)
+
+
+def test_confidence_destructive_action_still_echo_confirms_at_065():
+    dec = evaluate_confidence(
+        0.65,
+        "delete old files",
+        language="en",
+        is_action=True,
+        task_id="task-del",
+        min_threshold=0.55,
+        high_threshold=0.75,
+    )
+    assert dec.tier == ConfidenceTier.ECHO_CONFIRM
+    assert dec.should_call_llm is False
 
 
 # ---------------------------------------------------------------------------
