@@ -631,3 +631,179 @@ def test_scripted_bilingual_conversation_with_barge_in_and_metrics(tmp_path: Pat
         assert by_stage["barge_in_stop_ms"].p50_ms < 200.0
     finally:
         player.shutdown()
+
+
+# ---------------------------------------------------------------------------
+# 8. Live-Mic Regression Tests (greeting crash, PII numeric args, empty metrics)
+# ---------------------------------------------------------------------------
+
+def test_continuous_session_real_greeting_path_and_failure_recovery(tmp_path: Path):
+    """Regression: greeting must never raise Invalid state transition or kill the session."""
+    import voice_loop
+
+    db_file = tmp_path / "live_greeting.db"
+    turns_run = []
+    rec_calls = {"n": 0}
+
+    class _FakeRecorder:
+        def record(self):
+            rec_calls["n"] += 1
+            if rec_calls["n"] == 1:
+                return _speech_chunk(0.1)
+            raise KeyboardInterrupt
+
+    def _fake_run_turn(**kwargs):
+        turns_run.append(kwargs["turn"])
+        return True
+
+    in_wake = threading.Event()
+    # 1. Normal greeting path: IDLE -> SPEAKING -> LISTENING -> THINKING -> next turn
+    with patch.dict("os.environ", {"TURN_METRICS_DB_PATH": str(db_file), "CONTINUOUS_SILENCE_TIMEOUT_S": "60"}), \
+         patch.object(voice_loop, "play_greeting", return_value=True) as mock_greet, \
+         patch.object(voice_loop, "GREETING_TO_RECORDER_DELAY_S", 0.0), \
+         patch.object(voice_loop, "_run_turn", side_effect=_fake_run_turn):
+        try:
+            voice_loop._run_continuous_conversation_session(
+                detector=MagicMock(),
+                recorder=_FakeRecorder(),
+                orb=None,
+                greeting_bytes=b"RIFFfakewav",
+                stt=MagicMock(),
+                llm=MagicMock(),
+                tts_manager=MagicMock(),
+                speaker=MagicMock(),
+                turn_start=0,
+                debug_timing=False,
+                session=MagicMock(),
+                summariser=MagicMock(),
+                ltm=MagicMock(),
+                in_wake_session=in_wake,
+            )
+        except KeyboardInterrupt:
+            pass
+    mock_greet.assert_called_once()
+    assert turns_run == [1]
+    assert not in_wake.is_set()
+
+    # 2. Greeting raises an exception: session must STILL continue to LISTENING and run turn
+    rec_calls["n"] = 0
+    turns_run.clear()
+    with patch.dict("os.environ", {"TURN_METRICS_DB_PATH": str(db_file), "CONTINUOUS_SILENCE_TIMEOUT_S": "60"}), \
+         patch.object(voice_loop, "play_greeting", side_effect=RuntimeError("audio device busy")), \
+         patch.object(voice_loop, "GREETING_TO_RECORDER_DELAY_S", 0.0), \
+         patch.object(voice_loop, "_run_turn", side_effect=_fake_run_turn):
+        try:
+            voice_loop._run_continuous_conversation_session(
+                detector=MagicMock(),
+                recorder=_FakeRecorder(),
+                orb=None,
+                greeting_bytes=b"RIFFfakewav",
+                stt=MagicMock(),
+                llm=MagicMock(),
+                tts_manager=MagicMock(),
+                speaker=MagicMock(),
+                turn_start=0,
+                debug_timing=False,
+                session=MagicMock(),
+                summariser=MagicMock(),
+                ltm=MagicMock(),
+                in_wake_session=in_wake,
+            )
+        except KeyboardInterrupt:
+            pass
+    assert turns_run == [1]
+
+    # Real turns saved with non-zero duration and zero empty close turns polluted summary
+    rep = TurnMetricsStore(db_path=db_file).summarize()
+    assert rep.total_turns == 2
+    assert rep.excluded_turns == 0
+
+
+def test_pii_redaction_preserves_numeric_args_and_redacts_masked_keys():
+    """Regression: %d/%.0f/%.2f logs must never raise TypeError under PIIRedactionFilter."""
+    import io
+    import logging
+
+    from security.redaction import PIIRedactionFilter, redact_text
+
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(logging.Formatter("%(levelname)s %(message)s"))
+    handler.addFilter(PIIRedactionFilter())
+
+    test_logger = logging.getLogger("bujji.test.pii_numeric")
+    test_logger.setLevel(logging.INFO)
+    test_logger.handlers.clear()
+    test_logger.propagate = False
+    test_logger.addHandler(handler)
+
+    fake_key = "AIza" + "A" * 35
+    test_logger.info(
+        "pool=%d cooldown=%.0fs latency=%.2fms phone=%s key=%s",
+        3,
+        60.0,
+        12.345,
+        "+919876543210",
+        fake_key,
+    )
+    test_logger.info("dict count=%(count)d avg=%(avg).1fms", {"count": 5, "avg": 9.84})
+
+    output = stream.getvalue()
+    assert "pool=3 cooldown=60s latency=12.35ms" in output
+    assert "dict count=5 avg=9.8ms" in output
+    assert "+919876543210" not in output
+    assert "******10" in output
+    assert fake_key not in output
+    assert "[API_KEY_REDACTED]" in output
+    assert "TypeError" not in output
+
+    # Masked partial key fragments must also be redacted
+    assert "AIzaSy" not in redact_text("key=AIzaSy...9xyz")
+    assert "[API_KEY_REDACTED]" in redact_text("using AIzaSy...9xyz now")
+
+
+def test_metrics_store_excludes_empty_and_crashed_zero_duration_turns(tmp_path: Path):
+    """Regression: crashed/empty zero-duration turns must not pollute p50/p95 stats."""
+    db_file = tmp_path / "exclude_empty.db"
+    store = TurnMetricsStore(db_path=db_file)
+
+    for i, total in ((1, 200.0), (2, 400.0)):
+        store.record(
+            TurnMetrics(
+                task_id=f"real-{i}",
+                turn_id=i,
+                session_id="sess-1",
+                endpoint_ms=50.0,
+                total_turn_ms=total,
+                outcome="completed",
+            )
+        )
+
+    for j, outcome in (
+        (3, "session_closed:session_exit"),
+        (4, "crashed"),
+        (5, "completed"),
+    ):
+        store.record(
+            TurnMetrics(
+                task_id=f"bad-{j}",
+                turn_id=j,
+                session_id="sess-1",
+                total_turn_ms=0.0,
+                outcome=outcome,
+            )
+        )
+
+    report = store.summarize()
+    assert report.total_turns == 2
+    assert report.excluded_turns == 3
+    by_stage = {s.stage: s for s in report.stages}
+    assert by_stage["total_turn_ms"].p50_ms == pytest.approx(300.0, abs=0.1)
+    assert by_stage["total_turn_ms"].min_ms == pytest.approx(200.0, abs=0.1)
+
+    # Closing an unused TurnManager session must not write a 0.00ms row
+    tm = TurnManager(metrics_store=store)
+    tm.open_session(start_state=TurnState.SPEAKING)
+    tm.transition(TurnState.LISTENING)
+    tm.close_session(reason="idle_exit")
+    assert len(store.fetch_recent(limit=20)) == 5

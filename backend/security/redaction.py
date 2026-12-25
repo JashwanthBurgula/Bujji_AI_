@@ -17,6 +17,7 @@ PHONE_REGEX = re.compile(r'(\+?91[\s\-]?[6-9]\d{9}|\b[6-9]\d{9}\b|\+\d{1,3}[\s\-
 BEARER_REGEX = re.compile(r'(Bearer\s+)[A-Za-z0-9\-\._~\+\/]+=*', re.IGNORECASE)
 JWT_REGEX = re.compile(r'\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b')
 GEMINI_KEY_REGEX = re.compile(r'\bAIza[0-9A-Za-z\-_]{35}\b')
+MASKED_API_KEY_REGEX = re.compile(r'\bAIza[0-9A-Za-z\-_]{2,}\.{2,}[0-9A-Za-z\-_]{2,}\b')
 OPENAI_KEY_REGEX = re.compile(r'\bsk-[a-zA-Z0-9_-]{20,}\b')
 GROQ_KEY_REGEX = re.compile(r'\bgsk_[a-zA-Z0-9_-]{20,}\b')
 GH_TOKEN_REGEX = re.compile(r'\bghp_[a-zA-Z0-9]{20,}\b')
@@ -60,6 +61,7 @@ def redact_text(text: str, level: int = logging.INFO) -> str:
     text = BEARER_REGEX.sub(r'\1[REDACTED]', text)
     text = JWT_REGEX.sub('[JWT_TOKEN_REDACTED]', text)
     text = GEMINI_KEY_REGEX.sub('[API_KEY_REDACTED]', text)
+    text = MASKED_API_KEY_REGEX.sub('[API_KEY_REDACTED]', text)
     text = OPENAI_KEY_REGEX.sub('[API_KEY_REDACTED]', text)
     text = GROQ_KEY_REGEX.sub('[API_KEY_REDACTED]', text)
     text = GH_TOKEN_REGEX.sub('[API_KEY_REDACTED]', text)
@@ -92,9 +94,15 @@ class PIIRedactionFilter(logging.Filter):
                 record.msg = redact_text(record.msg, level=record.levelno)
             if record.args:
                 if isinstance(record.args, dict):
-                    record.args = {k: redact_text(str(v), level=record.levelno) for k, v in record.args.items()}
+                    record.args = {
+                        k: redact_text(v, level=record.levelno) if isinstance(v, str) else v
+                        for k, v in record.args.items()
+                    }
                 elif isinstance(record.args, (list, tuple)):
-                    record.args = tuple(redact_text(str(arg), level=record.levelno) for arg in record.args)
+                    record.args = tuple(
+                        redact_text(arg, level=record.levelno) if isinstance(arg, str) else arg
+                        for arg in record.args
+                    )
         except Exception:
             # Redaction failure must never crash the application logging
             pass

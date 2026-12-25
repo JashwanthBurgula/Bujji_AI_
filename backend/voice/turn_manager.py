@@ -98,10 +98,17 @@ _REORDER_PATTERN = re.compile(
     re.I,
 )
 
-# Valid transitions for strict state machine integrity
+# Valid transitions for strict state machine integrity.
+# LISTENING -> SPEAKING is intentionally allowed so a wake session can deliver
+# its spoken greeting immediately after opening without passing through THINKING.
 _ALLOWED_TRANSITIONS: dict[TurnState, Set[TurnState]] = {
-    TurnState.IDLE: {TurnState.IDLE, TurnState.LISTENING},
-    TurnState.LISTENING: {TurnState.IDLE, TurnState.LISTENING, TurnState.THINKING},
+    TurnState.IDLE: {TurnState.IDLE, TurnState.LISTENING, TurnState.SPEAKING},
+    TurnState.LISTENING: {
+        TurnState.IDLE,
+        TurnState.LISTENING,
+        TurnState.THINKING,
+        TurnState.SPEAKING,
+    },
     TurnState.THINKING: {
         TurnState.IDLE,
         TurnState.LISTENING,
@@ -123,6 +130,22 @@ _ALLOWED_TRANSITIONS: dict[TurnState, Set[TurnState]] = {
         TurnState.SPEAKING,
     },
 }
+
+
+def _has_stage_timings(metrics: TurnMetrics) -> bool:
+    """True if at least one real stage timing was recorded (excludes empty close turns)."""
+    return any(
+        getattr(metrics, field) is not None
+        for field in (
+            "first_partial_ms",
+            "endpoint_ms",
+            "stt_final_ms",
+            "route_ms",
+            "llm_first_token_ms",
+            "first_audio_ms",
+            "barge_in_stop_ms",
+        )
+    )
 
 
 def classify_steering(text: str) -> SteeringCommand:
@@ -261,20 +284,30 @@ class TurnManager:
                 and not self._active_token.is_cancelled
             )
 
-    def open_session(self, reason: str = "wake_word", language: str = "en") -> TurnToken:
-        """Open a continuous conversation session and transition IDLE -> LISTENING."""
+    def open_session(
+        self,
+        reason: str = "wake_word",
+        language: str = "en",
+        start_state: TurnState = TurnState.LISTENING,
+    ) -> TurnToken:
+        """Open a continuous conversation session (IDLE -> LISTENING or SPEAKING for greeting)."""
+        if start_state not in (TurnState.LISTENING, TurnState.SPEAKING):
+            raise VoiceSessionError(
+                f"Invalid session start_state: {start_state.value}",
+                details={"start_state": start_state.value},
+            )
         with self._lock:
             self._session_active = True
             self._session_id = f"sess-{uuid.uuid4().hex[:10]}"
             self._steering_history.clear()
             self._last_activity_at = self._clock()
             token = self._new_turn_unlocked(language=language)
-            event = self._transition_unlocked(TurnState.LISTENING, reason=reason)
+            event = self._transition_unlocked(start_state, reason=reason)
         self._emit_state(event)
         return token
 
     def close_session(self, reason: str = "user_exit") -> None:
-        """Cancel any active turn, flush metrics, and return to IDLE."""
+        """Cancel any active turn, flush real metrics, and return to IDLE."""
         cancel_cb: Optional[Callable[[], None]] = None
         metrics_to_save: Optional[TurnMetrics] = None
         with self._lock:
@@ -282,6 +315,9 @@ class TurnManager:
                 self._active_token.cancel()
                 cancel_cb = self._on_cancel_output
             metrics_to_save = self._finalize_metrics_unlocked(outcome=f"session_closed:{reason}")
+            # Avoid polluting SQLite latency metrics with empty/unstarted session-close records
+            if metrics_to_save is not None and not _has_stage_timings(metrics_to_save):
+                metrics_to_save = None
             self._session_active = False
             event = self._transition_unlocked(TurnState.IDLE, reason=reason)
 

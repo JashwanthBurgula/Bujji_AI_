@@ -49,3 +49,23 @@ def test_round_robin_and_cooldown_failover(monkeypatch) -> None:
     picked = pool.get_key()
     assert picked is not None
     assert picked.key == second.key
+
+
+def test_masked_key_and_logs_never_leak_key_substrings(monkeypatch, caplog) -> None:
+    """Ensure APIKeyEntry and pool warnings never log any prefix or suffix of API keys."""
+    _clear_gemini_env(monkeypatch)
+    secret_key = "AIzaSySecretPrefix_UniqueMiddle_9999"
+    monkeypatch.setenv("GEMINI_API_KEYS", secret_key)
+    pool = MultiKeyPool(provider="gemini")
+    entry = pool.get_key()
+    assert entry is not None
+    assert entry.masked_key == "[REDACTED]"
+
+    with caplog.at_level("WARNING", logger="llm.api_pool"):
+        pool.report_rate_limit(secret_key, cooldown_s=60.0)
+        pool.get_key()
+
+    logged = " ".join(r.getMessage() for r in caplog.records)
+    assert "AIzaSy" not in logged
+    assert "9999" not in logged
+    assert secret_key not in logged

@@ -87,11 +87,10 @@ class GeminiLLM:
 
             self._client = self._create_genai_client(self._api_key)
 
-        masked = f"{self._api_key[:6]}...{self._api_key[-4:]}" if len(self._api_key) > 10 else "set"
         logger.info(
             "[BUJJI LLM] provider=gemini model=%s key=%s pool_size=%d",
             self.model,
-            masked if self._api_key else "none",
+            "configured" if self._api_key else "none",
             self._pool.pool_size,
         )
 
@@ -197,7 +196,7 @@ class GeminiLLM:
                 err_l = str(gen_exc).lower()
                 is_rate_limit = any(k in err_l for k in ("429", "quota", "resource_exhausted", "resourceexhausted"))
                 is_model_transient = is_rate_limit or any(k in err_l for k in ("503", "unavailable", "404", "not_found"))
-                
+
                 if is_rate_limit:
                     self._pool.report_rate_limit(self._api_key, cooldown_seconds=60.0)
                     next_key_entry = self._pool.get_key()
@@ -205,8 +204,7 @@ class GeminiLLM:
                         self._api_key = next_key_entry.key
                         self._client = self._create_genai_client(self._api_key)
                         logger.info(
-                            "[BUJJI LLM] Auto-rotated to healthy API key %s from pool",
-                            next_key_entry.masked_key,
+                            "[BUJJI LLM] Auto-rotated to another healthy API key from pool"
                         )
 
                 logger.warning(

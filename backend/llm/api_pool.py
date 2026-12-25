@@ -5,7 +5,7 @@ Solves the concurrent multi-user bottleneck:
 - Distributes requests across a pool of API keys (GEMINI_API_KEYS="k1,k2,k3" or GEMINI_API_KEY_1, _2...)
 - Auto-detects 429 ResourceExhausted / RateLimit and marks key on cooldown (60s)
 - Rotates to next healthy key seamlessly without user interruption
-- Never exposes raw keys in logs (masks all keys as AIzaSy...xxxx)
+- Never exposes API keys in logs (even masked prefixes/suffixes)
 - Enables 10-50 simultaneous users to operate on free/standard tiers without rate limit drops.
 """
 
@@ -34,16 +34,14 @@ class APIKeyEntry:
 
     @property
     def masked_key(self) -> str:
-        if len(self.key) <= 8:
-            return "***"
-        return f"{self.key[:6]}...{self.key[-4:]}"
+        # Never expose any substring of an API key (prefix or suffix).
+        return "[REDACTED]" if self.key else "none"
 
     def mark_rate_limited(self, cooldown_seconds: float = 60.0) -> None:
         self.cooldown_until = time.time() + cooldown_seconds
         self.failed_requests += 1
         logger.warning(
-            "[API POOL] Key %s rate-limited (429). Placed on cooldown for %.0fs.",
-            self.masked_key,
+            "[API POOL] A key was rate-limited (429). Placed on cooldown for %.0fs.",
             cooldown_seconds,
         )
 
@@ -121,9 +119,8 @@ class MultiKeyPool:
             soonest_entry = min(self._entries, key=lambda e: e.cooldown_until)
             wait_s = max(0.0, soonest_entry.cooldown_until - now)
             logger.warning(
-                "[API POOL] All %d keys on cooldown. Earliest key %s available in %.1fs.",
+                "[API POOL] All %d keys on cooldown. Earliest key available in %.1fs.",
                 total,
-                soonest_entry.masked_key,
                 wait_s,
             )
             return soonest_entry

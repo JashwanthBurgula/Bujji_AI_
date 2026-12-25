@@ -67,6 +67,31 @@ CREATE INDEX IF NOT EXISTS idx_turn_latency_session
 """
 
 
+_STAGE_FIELDS_EXCLUDING_TOTAL: tuple[str, ...] = (
+    "first_partial_ms",
+    "endpoint_ms",
+    "stt_final_ms",
+    "route_ms",
+    "llm_first_token_ms",
+    "first_audio_ms",
+    "barge_in_stop_ms",
+)
+
+
+def _is_valid_latency_turn(rec: TurnMetrics) -> bool:
+    """Exclude crashed, empty, or zero-duration session-close turns from p50/p95 stats."""
+    has_stage = any(getattr(rec, f) is not None for f in _STAGE_FIELDS_EXCLUDING_TOTAL)
+    is_non_exec_outcome = rec.outcome.startswith("session_closed:") or rec.outcome in (
+        "crashed",
+        "empty",
+    )
+    if is_non_exec_outcome and not has_stage:
+        return False
+    if not has_stage and (rec.total_turn_ms is None or rec.total_turn_ms <= 0.0):
+        return False
+    return True
+
+
 def _default_metrics_db_path() -> Path:
     """Resolve the default SQLite path for turn latency metrics."""
     override = os.environ.get("BUJJI_METRICS_DB_PATH", "").strip()
@@ -221,14 +246,18 @@ class TurnMetricsStore:
         limit: int = 200,
         session_id: Optional[str] = None,
     ) -> LatencyReport:
-        """Compute p50/p95/min/max per latency stage from stored SQLite records."""
+        """Compute p50/p95/min/max per latency stage, excluding crashed/empty zero turns."""
         records = self.fetch_recent(limit=limit, session_id=session_id)
         if not records:
-            return LatencyReport(total_turns=0, interrupted_turns=0, stages=[])
+            return LatencyReport(total_turns=0, interrupted_turns=0, excluded_turns=0, stages=[])
 
         buckets: Dict[str, List[float]] = {stage: [] for stage in _METRIC_STAGES}
         interrupted = 0
+        excluded = 0
         for rec in records:
+            if not _is_valid_latency_turn(rec):
+                excluded += 1
+                continue
             if rec.was_interrupted:
                 interrupted += 1
             for stage in _METRIC_STAGES:
@@ -253,8 +282,9 @@ class TurnMetricsStore:
             )
 
         return LatencyReport(
-            total_turns=len(records),
+            total_turns=len(records) - excluded,
             interrupted_turns=interrupted,
+            excluded_turns=excluded,
             stages=summaries,
         )
 
@@ -277,7 +307,10 @@ def _main() -> None:
         return
 
     print(f"DB: {store.db_path}")
-    print(f"Turns: {report.total_turns} (interrupted: {report.interrupted_turns})")
+    print(
+        f"Turns: {report.total_turns} "
+        f"(interrupted: {report.interrupted_turns}, excluded empty/crashed: {report.excluded_turns})"
+    )
     if not report.stages:
         print("No latency metrics recorded yet.")
         return

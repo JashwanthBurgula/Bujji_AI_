@@ -147,6 +147,7 @@ class LatencyReport(BaseModel):
 
     total_turns: int
     interrupted_turns: int
+    excluded_turns: int = 0
     stages: List[LatencyStageSummary] = Field(default_factory=list)
 
 

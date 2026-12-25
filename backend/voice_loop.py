@@ -1192,20 +1192,26 @@ def _run_continuous_conversation_session(
         metrics_store=metrics_store,
         on_state_change=_on_state,
     )
-    tm.open_session(reason="wake_word")
+    start_state = TurnState.SPEAKING if greeting_bytes is not None else TurnState.LISTENING
+    tm.open_session(reason="wake_word", start_state=start_state)
     turn = turn_start
     in_wake_session.set()
     try:
         if greeting_bytes is not None:
-            tm.transition(TurnState.SPEAKING, reason="greeting")
-            played = play_greeting(
-                wav_bytes=greeting_bytes,
-                play_fn=lambda b: _deliver_audio(b, orb=orb, use_echo_suppressor=False),
-            )
-            if not played:
-                play_activation_chime()
-            time.sleep(GREETING_TO_RECORDER_DELAY_S)
-            tm.transition(TurnState.LISTENING, reason="greeting_done")
+            try:
+                played = play_greeting(
+                    wav_bytes=greeting_bytes,
+                    play_fn=lambda b: _deliver_audio(b, orb=orb, use_echo_suppressor=False),
+                )
+                if not played:
+                    play_activation_chime()
+                time.sleep(GREETING_TO_RECORDER_DELAY_S)
+            except Exception as exc:
+                # A greeting failure must never kill the continuous session.
+                logger.warning("Greeting playback failed; continuing to LISTENING: %s", exc)
+            finally:
+                if tm.session_active and tm.state != TurnState.LISTENING:
+                    tm.transition(TurnState.LISTENING, reason="greeting_done")
 
         while tm.session_active:
             if tm.check_timeout():
@@ -1222,20 +1228,24 @@ def _run_continuous_conversation_session(
             tm.transition(TurnState.THINKING, reason="utterance_captured")
             turn += 1
             t_turn = time.perf_counter()
-            ok = _run_turn(
-                audio=audio,
-                stt=stt,
-                llm=llm,
-                tts_manager=tts_manager,
-                speaker=speaker,
-                turn=turn,
-                debug_timing=debug_timing,
-                session=session,
-                summariser=summariser,
-                ltm=ltm,
-            )
-            tm.record_stage_latency("total_turn_ms", (time.perf_counter() - t_turn) * 1000.0)
-            tm.finish_turn(outcome="completed" if ok else "failed")
+            try:
+                ok = _run_turn(
+                    audio=audio,
+                    stt=stt,
+                    llm=llm,
+                    tts_manager=tts_manager,
+                    speaker=speaker,
+                    turn=turn,
+                    debug_timing=debug_timing,
+                    session=session,
+                    summariser=summariser,
+                    ltm=ltm,
+                )
+                tm.record_stage_latency("total_turn_ms", (time.perf_counter() - t_turn) * 1000.0)
+                tm.finish_turn(outcome="completed" if ok else "failed")
+            except Exception as exc:
+                logger.exception("Continuous turn %d failed: %s", turn, exc)
+                tm.finish_turn(outcome="crashed")
             if tm.session_active:
                 tm.start_new_turn(reason="next_turn")
         return turn
