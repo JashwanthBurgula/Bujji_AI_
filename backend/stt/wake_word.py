@@ -407,6 +407,11 @@ class WakeWordDetector:
         """
         return self._trigger.wait(timeout=timeout)
 
+    def set_on_trigger(self, callback: Optional[Callable]) -> None:
+        """Attach or clear a runtime wake-detection callback (used for mid-speech 'Bujji' pause)."""
+        if self._trigger is not None and hasattr(self._trigger, "set_callback"):
+            self._trigger.set_callback(callback)
+
     def pause(self):
         """Pause wake listening and release microphone stream."""
         if self._trigger and hasattr(self._trigger, "pause"):

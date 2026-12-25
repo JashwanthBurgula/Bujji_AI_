@@ -188,7 +188,7 @@ class BargeInGate:
         self.turn_manager = turn_manager
         self.aec = aec
         self.sample_rate = sample_rate
-        self.rms_threshold_db = _env_float("BARGE_IN_RMS_DB", -22.0) if rms_threshold_db is None else float(rms_threshold_db)
+        self.rms_threshold_db = _env_float("BARGE_IN_RMS_DB", -30.0) if rms_threshold_db is None else float(rms_threshold_db)
         self.min_consecutive_frames = (
             max(1, _env_int("BARGE_IN_MIN_FRAMES", 8))
             if min_consecutive_frames is None
@@ -650,6 +650,31 @@ class RealtimeVoiceRuntime:
                 pass
         return ev
 
+    def pause_for_wake(self, matched_word: str, conf: float = 1.0, peak_amp: int = 0) -> bool:
+        """Immediately pause active SPEAKING or ACTING work when VoskWakeEngine hears 'Bujji'.
+
+        Verified live at 18:47:05: VoskWakeEngine detected 'pudgy' (conf=1.00, peak_amp=10992)
+        during speaker playback while raw RMS gating dropped the frame below -22 dB.
+        """
+        if self._killed.is_set() or conf < 0.80:
+            return False
+        state = self.turn_manager.state
+        if state not in (TurnState.SPEAKING, TurnState.ACTING):
+            return False
+        if self.last_spoken_reply and state == TurnState.SPEAKING:
+            self._paused_reply = self.last_spoken_reply
+        self._last_interrupt_keyword = "bujji"
+        ev = self.turn_manager.handle_barge_in(reason="wake_bujji")
+        logger.info(
+            "wake_interrupt_pause word=%s conf=%.2f peak=%d prev_state=%s stop_ms=%.2f",
+            matched_word,
+            conf,
+            peak_amp,
+            state.value,
+            ev.stop_latency_ms or 0.0,
+        )
+        return True
+
     def save_paused_context(self, *, reply_text: str = "", task_text: str = "") -> None:
         if reply_text:
             self._paused_reply = reply_text.strip()
@@ -892,6 +917,15 @@ def run_s1_continuous_session(
         keyword_checker=keyword_checker,
     )
     tm = runtime.turn_manager
+    # Wire always-on VoskWakeEngine directly to pause Bujji mid-speech or mid-task on 'Bujji'
+    def _on_wake_interrupt(matched_word: str, conf: float = 1.0, peak_amp: int = 0) -> None:
+        runtime.pause_for_wake(matched_word, conf, peak_amp)
+
+    if detector is not None and hasattr(detector, "set_on_trigger"):
+        try:
+            detector.set_on_trigger(_on_wake_interrupt)
+        except Exception as exc:
+            logger.debug("Could not attach wake interrupt callback: %s", exc)
     # NOTE: Do NOT start runtime.aec here — loopback starts ONLY when SPEAKING begins (saves CPU & stops discontinuities).
 
     start_state = TurnState.SPEAKING if greeting_bytes is not None else TurnState.LISTENING
@@ -984,5 +1018,10 @@ def run_s1_continuous_session(
                     token = tm.start_new_turn(reason="next_turn")
         return turn
     finally:
+        if detector is not None and hasattr(detector, "set_on_trigger"):
+            try:
+                detector.set_on_trigger(None)
+            except Exception:
+                pass
         runtime.shutdown()
         in_wake_session.clear()

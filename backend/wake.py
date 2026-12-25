@@ -367,6 +367,10 @@ class VoskWakeEngine(WakeEngine):
                 return True, word, conf
         return False, "", 0.0
 
+    def set_callback(self, callback: Optional[Callable]) -> None:
+        """Update or clear the wake-word trigger callback safely at runtime."""
+        self._callback = callback
+
     def _emit_wake(self, matched_word: str, conf: float, detected_peak: int, pre_roll) -> None:
         """Handles cooldown, state reset, and callback dispatch on accepted wake match."""
         now = time.time()
