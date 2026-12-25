@@ -63,7 +63,7 @@ class STTConfig:
     post_roll_ms: int = 300            # Continue recording 300ms after key release for word endings
 
     # ── 3. Model & faster-whisper Decoding ───────────────────────────────────
-    model_size: str = "small"          # CPU default ('small' per owner P1.6 decision); GPU upgrades to large-v3-turbo
+    model_size: str = "base"           # CPU EN-first default ('base' per S1.2 measured 706ms vs small 2380ms); BUJJI_WHISPER_MODEL=small overrides
     device: str = "auto"               # 'auto', 'cpu', or 'cuda'
     compute_type: str = "auto"         # 'auto', 'int8', 'float16', 'int8_float16'
     stt_language: str = "en"           # 'en', 'te', or 'auto' (default: 'en' to avoid auto-detect misfires)
@@ -134,18 +134,23 @@ class STTConfig:
         if lang not in ("en", "te", "auto"):
             lang = "en"
 
-        # Model: default 'small' (owner P1.6 decision, EN-first scope); override via BUJJI_WHISPER_MODEL
-        model_size = os.environ.get("BUJJI_WHISPER_MODEL", "small").strip()
-        if not model_size:
-            from voice.contracts import StreamingSTTError
+        # Model: EN-first CPU default 'base' (S1.2 measured 706ms p50 vs small 2380ms);
+        # 'small' for te/auto or when explicitly set via BUJJI_WHISPER_MODEL.
+        raw_model_env = os.environ.get("BUJJI_WHISPER_MODEL")
+        if raw_model_env is not None:
+            model_size = raw_model_env.strip()
+            if not model_size:
+                from voice.contracts import StreamingSTTError
 
-            raise StreamingSTTError(
-                "BUJJI_WHISPER_MODEL is empty; specify a valid model (e.g. base, small, medium).",
-                details={"env": "BUJJI_WHISPER_MODEL"},
-            )
+                raise StreamingSTTError(
+                    "BUJJI_WHISPER_MODEL is empty; specify a valid model (e.g. base, small, medium).",
+                    details={"env": "BUJJI_WHISPER_MODEL"},
+                )
+        else:
+            model_size = "base" if lang == "en" else "small"
 
-        # If CUDA is available and user hasn't pinned model to small, prefer large-v3-turbo
-        if _cuda_available() and "BUJJI_WHISPER_MODEL" not in os.environ:
+        # If CUDA is available and user hasn't pinned model, prefer large-v3-turbo
+        if _cuda_available() and raw_model_env is None:
             model_size = "large-v3-turbo"
 
         pre_roll = int(os.environ.get("BUJJI_STT_PRE_ROLL_MS", "300"))
