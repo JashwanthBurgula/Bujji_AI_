@@ -469,6 +469,7 @@ def _run_turn(
     tts_streamer=None,
     endpoint_monotonic: Optional[float] = None,
     cancel_event: Optional[threading.Event] = None,
+    s1_runtime=None,
 ) -> bool:
     # STT
     timings: dict[str, float] = {}
@@ -521,6 +522,15 @@ def _run_turn(
             "brightness ", "lock ", "shutdown", "restart",
         )
     ) or any(w in _lower_t for w in ("cheyyi", "pampu", "penchu", "thagginchu", "aapeyi"))
+    cm = confirmation_manager or voice_confirmation_manager
+    _has_pending_confirm = False
+    try:
+        _has_pending_confirm = bool(
+            cm.is_enabled() and cm.has_pending() and not cm.is_timed_out()
+        )
+    except Exception:
+        _has_pending_confirm = False
+
     task_id = turn_manager.active_task_id if turn_manager is not None else f"turn-{turn}"
     decision = evaluate_confidence(
         result.confidence,
@@ -528,6 +538,7 @@ def _run_turn(
         language=lang,
         is_action=_looks_like_action,
         task_id=task_id,
+        has_pending_confirmation=_has_pending_confirm,
     )
     if decision.tier in (ConfidenceTier.ASK_REPEAT, ConfidenceTier.ECHO_CONFIRM):
         reply = decision.spoken_prompt or (
@@ -790,6 +801,7 @@ def _run_turn(
             except Exception as e:
                 logger.warning('Turn %d: LTM.load_context failed: %s', turn, e)
     timings['memory'] = time.time() - t0
+    _s1_already_spoke = False
     if tool_result and _compound_tail and _compound_llm_reply is not None:
         timings['llm'] = _compound_llm_s
         reply = f"{tool_result} {_compound_llm_reply}".strip()
@@ -820,16 +832,34 @@ def _run_turn(
                     hybrid_turn_manager.play_acknowledgement(language=lang, is_working=True)
                 except Exception as ack_err:
                     logger.debug("Non-blocking ack skipped: %s", ack_err)
-            t0 = time.time()
-            reply = llm.generate(
-                user_message=text,
-                history=history,
-                extra_context=extra_context,
-                tool_result=None,
-                tool_name=None,
-                detected_language=lang,
-            )
-            timings['llm'] = time.time() - t0
+            if s1_runtime is not None:
+                t0 = time.time()
+                reply, _s1_winner, _s1_ft_ms = s1_runtime.stream_chat_and_speak(
+                    text,
+                    language=lang,
+                    history=history,
+                    extra_context=extra_context,
+                    endpoint_monotonic=endpoint_monotonic,
+                    cancel_event=cancel_event,
+                    min_chars=8,
+                )
+                timings['llm'] = (_s1_ft_ms / 1000.0) if _s1_ft_ms is not None else (time.time() - t0)
+                _s1_already_spoke = bool(reply)
+                logger.info(
+                    "Turn %d: S1 streamed reply winner=%s first_token_ms=%s chars=%d",
+                    turn, _s1_winner, _s1_ft_ms, len(reply),
+                )
+            else:
+                t0 = time.time()
+                reply = llm.generate(
+                    user_message=text,
+                    history=history,
+                    extra_context=extra_context,
+                    tool_result=None,
+                    tool_name=None,
+                    detected_language=lang,
+                )
+                timings['llm'] = time.time() - t0
     if turn_manager is not None:
         turn_manager.record_stage_latency("llm_first_token_ms", timings.get('llm', 0.0) * 1000.0)
     spoken_lang = "te" if any("\u0C00" <= ch <= "\u0C7F" for ch in reply) else lang
@@ -863,25 +893,28 @@ def _run_turn(
     if ack_enabled and mother_enabled and tool_result is None and not hybrid_turn_manager.is_acknowledging() and hybrid_turn_manager.should_acknowledge(text, tool_name=tool_name):
         logger.info("Turn %d: Queuing immediate local Mother Voice acknowledgement", turn)
         hybrid_turn_manager.play_acknowledgement(language=spoken_lang, is_working=True)
-    try:
-        _deliver_reply(
-            reply,
-            lang=spoken_lang,
-            tts_manager=tts_manager,
-            speaker=speaker,
-            wake_mode=wake_mode,
-            mother_enabled=mother_enabled,
-            use_hybrid=True,
-            orb=orb,
-            timings=timings,
-            turn_manager=turn_manager,
-            tts_streamer=tts_streamer,
-            endpoint_monotonic=endpoint_monotonic,
-            cancel_event=cancel_event,
-        )
-    except Exception as tts_err:
-        logger.error("Turn %d: TTS generation or playback failed: %s", turn, tts_err)
-        print(f"  [Bujji] (Audio playback error: {tts_err})")
+    if _s1_already_spoke:
+        timings['tts'] = 0.0
+    else:
+        try:
+            _deliver_reply(
+                reply,
+                lang=spoken_lang,
+                tts_manager=tts_manager,
+                speaker=speaker,
+                wake_mode=wake_mode,
+                mother_enabled=mother_enabled,
+                use_hybrid=True,
+                orb=orb,
+                timings=timings,
+                turn_manager=turn_manager,
+                tts_streamer=tts_streamer,
+                endpoint_monotonic=endpoint_monotonic,
+                cancel_event=cancel_event,
+            )
+        except Exception as tts_err:
+            logger.error("Turn %d: TTS generation or playback failed: %s", turn, tts_err)
+            print(f"  [Bujji] (Audio playback error: {tts_err})")
     _gc_and_log("tts+playback")
     total = sum(timings.values())
     if timings:
@@ -1166,10 +1199,13 @@ def run_phase3_loop(
             stt_model=getattr(stt, "model_size", "unknown"),
             tts_routing_en=tts_manager.routing.get("en", "") if hasattr(tts_manager, "routing") else "",
         )
-        logger.info("%s", _banner.log_line)
-        print(f"  {_banner.log_line}")
+        _s1_on = _s1_streaming_enabled()
+        _log_line = f"{_banner.log_line} | s1_streaming={_s1_on}"
+        _short_lbl = f"{_banner.short_label} · s1" if _s1_on else _banner.short_label
+        logger.info("%s", _log_line)
+        print(f"  {_log_line}")
         if orb is not None and hasattr(orb, "set_meta"):
-            orb.set_meta(_banner.short_label)
+            orb.set_meta(_short_lbl)
     except Exception as _ver_err:
         logger.warning("Could not emit startup version banner: %s", _ver_err)
 
@@ -1345,7 +1381,33 @@ def run_phase3_loop(
             if 'remote_call_session' in locals() and remote_call_session.is_active:
                 continue
 
-            if wake_mode and _is_continuous_mode_enabled():
+            if wake_mode and _s1_streaming_enabled():
+                from voice.runtime import run_s1_continuous_session
+
+                turn = run_s1_continuous_session(
+                    detector=detector,
+                    recorder=recorder,
+                    orb=orb,
+                    greeting_bytes=greeting_bytes,
+                    stt=stt,
+                    llm=llm,
+                    tts_manager=tts_manager,
+                    speaker=speaker,
+                    turn_start=turn,
+                    debug_timing=debug_timing,
+                    session=session,
+                    summariser=summariser,
+                    ltm=ltm,
+                    in_wake_session=in_wake_session,
+                    tool_router=tool_router,
+                    run_turn_fn=_run_turn,
+                    synthesize_fn=_synthesize_speech_responsive,
+                    deliver_audio_fn=_deliver_audio,
+                    play_greeting_fn=play_greeting,
+                    play_chime_fn=play_activation_chime,
+                    greeting_delay_s=GREETING_TO_RECORDER_DELAY_S,
+                )
+            elif wake_mode and _is_continuous_mode_enabled():
                 turn = _run_continuous_conversation_session(
                     detector=detector,
                     recorder=recorder,
@@ -1416,6 +1478,16 @@ def run_phase3_loop(
         if orb is not None:
             orb.send("idle", 0.0)
             orb.stop()
+def _s1_streaming_enabled() -> bool:
+    """True only when BUJJI_S1_STREAMING feature flag is explicitly enabled."""
+    try:
+        from voice.runtime import s1_streaming_enabled
+
+        return s1_streaming_enabled()
+    except Exception:
+        return False
+
+
 def _is_continuous_mode_enabled() -> bool:
     """True only when CONTINUOUS_MODE feature flag is explicitly enabled via env/settings."""
     raw = os.environ.get("CONTINUOUS_MODE")

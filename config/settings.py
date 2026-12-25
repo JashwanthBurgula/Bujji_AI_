@@ -60,6 +60,11 @@ class Settings(BaseSettings):
     BUJJI_STT_HIGH_CONFIDENCE: float = 0.75
     BUJJI_STT_VOCAB_PATH: str = ''
     BUJJI_STT_VAD_ENGINE: str = 'silero'  # 'silero' (with EnergyVAD fallback) | 'energy'
+    # Phase S1 Realtime Streaming Voice Core (default OFF until live speaker gate passes)
+    BUJJI_S1_STREAMING: bool = False
+    BUJJI_LLM_HEDGE_MS: float = 1800.0
+    BUJJI_AEC_ENABLED: bool = True
+    BUJJI_VOSK_MODEL_PATH: str = ''
 
     # Privacy & Memory Exclusions (Decision D3, ADR-008)
     gemini_excluded_memory_categories: list[str] = ["contacts", "relationships"]
