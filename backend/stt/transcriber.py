@@ -125,6 +125,7 @@ class WhisperTranscriber:
             stt_language=lang,
             beam_size=base_cfg.beam_size,
             best_of=base_cfg.best_of,
+            cpu_threads=base_cfg.cpu_threads,
             temperature=base_cfg.temperature,
             condition_on_previous_text=base_cfg.condition_on_previous_text,
             vad_filter=base_cfg.vad_filter,
@@ -186,12 +187,12 @@ class WhisperTranscriber:
         }
         if self._resolved_device == "cpu":
             threads_raw = _os.getenv("BUJJI_STT_CPU_THREADS")
-            default_threads = int(getattr(self.config, "cpu_threads", 4) or 4)
+            default_threads = int(getattr(self.config, "cpu_threads", 6) or 6)
             if threads_raw:
                 cpu_threads = int(threads_raw)
             else:
-                # Auto-scale CPU threads up to 8 when env isn't pinned so single-pass Whisper runs quickly.
-                cpu_threads = max(default_threads, min(8, _os.cpu_count() or 8))
+                # Default to 6 threads on CPU (leaves headroom on 12T laptops for Vosk/TTS/audio).
+                cpu_threads = default_threads
             if cpu_threads > 0:
                 model_kwargs["cpu_threads"] = cpu_threads
         try:
@@ -248,13 +249,17 @@ class WhisperTranscriber:
             )
 
         # 1. Audio Preprocessing (High-pass 80 Hz + RMS gain boost / Peak 0.90)
+        t_prep0 = time.perf_counter()
         processed_audio, stats = preprocess_audio(
             audio,
             sample_rate=sample_rate,
             config=self.config,
             utterance_tag=utterance_tag,
         )
+        stt_preprocess_ms = round((time.perf_counter() - t_prep0) * 1000.0, 2)
+        stats["stt_preprocess_ms"] = stt_preprocess_ms
         duration_s = stats["duration_s"]
+        t_decode0 = time.perf_counter()
 
         if duration_s < 0.15:
             return TranscriptionResult(
@@ -522,6 +527,8 @@ class WhisperTranscriber:
                     stats=stats,
                 )
 
+        stt_decode_ms = round((time.perf_counter() - t_decode0) * 1000.0, 2)
+        stats["stt_decode_ms"] = stt_decode_ms
         latency = time.time() - t0
 
         if not segments:
@@ -602,12 +609,14 @@ class WhisperTranscriber:
         confirmation_q = resolution.confirmation_question
 
         logger.info(
-            "[STT OK] raw=%r -> resolved=%r | lang=%s | conf=%.2f | latency=%.2fs",
+            "[STT OK] raw=%r -> resolved=%r | lang=%s | conf=%.2f | latency=%.2fs (prep=%.1fms decode=%.1fms)",
             raw_text,
             final_text,
             info.language,
             confidence,
             latency,
+            stt_preprocess_ms,
+            stt_decode_ms,
         )
 
         # Content-aware language refinement:

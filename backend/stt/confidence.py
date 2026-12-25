@@ -67,6 +67,14 @@ _KNOWN_SAFE_CMD_RE = re.compile(
     re.IGNORECASE,
 )
 
+_CONFIRM_REPLY_TOKENS = frozenset({
+    "yes", "yeah", "yep", "yup", "ok", "okay", "sure", "confirm", "affirmative",
+    "do it", "go ahead", "proceed", "no", "nope", "cancel", "stop", "abort",
+    "avunu", "kaadu", "raddhu", "aapu", "sare",
+})
+
+_SAFE_KNOWN_DIRECT_CONF = 0.55
+
 
 def is_destructive_action(text: str) -> bool:
     """True when an utterance triggers an external, irreversible, or destructive action."""
@@ -77,6 +85,13 @@ def is_known_safe_command(text: str) -> bool:
     """True for clear, safe, non-destructive commands (open YouTube, joke, time, media)."""
     t = (text or "").strip()
     return bool(t and _KNOWN_SAFE_CMD_RE.match(t) and not is_destructive_action(t))
+
+
+def is_confirmation_reply(text: str) -> bool:
+    """True for short yes/no/cancel replies valid when a confirmation is pending."""
+    cleaned = re.sub(r"[.,!?;:]+", "", (text or "").strip().lower())
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    return cleaned in _CONFIRM_REPLY_TOKENS
 
 
 def get_confidence_thresholds() -> tuple[float, float]:
@@ -95,15 +110,17 @@ def evaluate_confidence(
     language: str = "en",
     is_action: bool = False,
     task_id: str = "",
+    has_pending_confirmation: bool = False,
     min_threshold: Optional[float] = None,
     high_threshold: Optional[float] = None,
 ) -> ConfidenceDecision:
     """Classify an STT result into ACT, ECHO_CONFIRM, ANSWER, or ASK_REPEAT and log it.
 
     Policy:
+      - Pending confirmation short reply ("yes"/"no"/"cancel") bypasses <0.55 ASK_REPEAT -> ACT
       - conf < min_threshold (0.55) -> ASK_REPEAT (never sent to LLM)
-      - clear known safe commands (open YouTube, tell me a joke, time) at conf >= 0.65 -> ACT
-      - destructive/high-impact actions in [min, high) OR actions with conf < 0.65 -> ECHO_CONFIRM
+      - clear known safe commands (open YouTube, tell me a joke, time) at conf >= 0.55 -> ACT
+      - destructive/high-impact actions in [min, high) OR unknown actions < 0.65 -> ECHO_CONFIRM
       - chat in [min, high) -> ANSWER
       - conf >= high_threshold (0.75) -> ACT
     """
@@ -116,7 +133,17 @@ def evaluate_confidence(
     destructive = is_destructive_action(clean_text)
     safe_known = is_known_safe_command(clean_text)
 
-    if conf < low:
+    if has_pending_confirmation and is_confirmation_reply(clean_text):
+        decision = ConfidenceDecision(
+            tier=ConfidenceTier.ACT,
+            confidence=conf,
+            is_action=False,
+            language=lang,
+            should_call_llm=False,
+            spoken_prompt=None,
+            reason=f"pending_confirmation_reply conf={conf:.2f}",
+        )
+    elif conf < low:
         prompt = (
             "Sarigga vinapadaledu. Malli cheppandi."
             if lang == "te"
@@ -131,7 +158,7 @@ def evaluate_confidence(
             spoken_prompt=prompt,
             reason=f"conf={conf:.2f} < min={low:.2f}",
         )
-    elif safe_known and conf >= 0.65:
+    elif safe_known and conf >= _SAFE_KNOWN_DIRECT_CONF:
         decision = ConfidenceDecision(
             tier=ConfidenceTier.ACT,
             confidence=conf,
@@ -139,7 +166,7 @@ def evaluate_confidence(
             language=lang,
             should_call_llm=True,
             spoken_prompt=None,
-            reason=f"safe_known conf={conf:.2f} >= 0.65",
+            reason=f"safe_known conf={conf:.2f} >= {_SAFE_KNOWN_DIRECT_CONF:.2f}",
         )
     elif conf < high:
         if is_action and (destructive or conf < 0.65):
