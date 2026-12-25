@@ -298,6 +298,15 @@ def _synthesize_speech_responsive(
             return eng.generate_speech(text=t_txt, language=t_lang, speaker_profile=t_spk)
         raise AttributeError(f"Engine {eng} has neither generate nor generate_speech")
 
+    tts_en_pref = os.environ.get("BUJJI_TTS_EN", "edge").strip().lower()
+    if (
+        language == "en"
+        and tts_en_pref == "edge"
+        and "edge_tts" in engines
+    ):
+        logger.debug("[TTS-Responsive] Direct edge_tts fast route for dynamic EN (BUJJI_TTS_EN=edge).")
+        return _engine_generate(engines["edge_tts"], text, language, speaker)
+
     if (
         wake_mode
         and language == "te"
@@ -529,6 +538,16 @@ def _run_turn(
     lang = result.language
     print(f'  [You ({lang.upper()})] {text}')
     logger.info('Turn %d: STT OK lang=%s conf=%.2f text=%r', turn, lang, result.confidence, text[:60])
+
+    # S1.2 echo-tail rejection: drop low-conf captures matching Bujji's last spoken reply
+    if s1_runtime is not None and hasattr(s1_runtime, "is_echo_tail"):
+        try:
+            _is_echo, _ov = s1_runtime.is_echo_tail(text, result.confidence)
+            if _is_echo:
+                logger.info("Turn %d: Dropped speaker echo tail (overlap=%.2f, conf=%.2f)", turn, _ov, result.confidence)
+                return True
+        except Exception:
+            pass
 
     # Push final transcript to Orb live pill (if running)
     if orb is not None and hasattr(orb, "send_transcript"):
@@ -943,6 +962,8 @@ def _run_turn(
                 cancel_event=cancel_event,
                 s1_runtime=s1_runtime,
             )
+            if s1_runtime is not None and hasattr(s1_runtime, "record_spoken_reply"):
+                s1_runtime.record_spoken_reply(reply)
         except Exception as tts_err:
             logger.error("Turn %d: TTS generation or playback failed: %s", turn, tts_err)
             print(f"  [Bujji] (Audio playback error: {tts_err})")

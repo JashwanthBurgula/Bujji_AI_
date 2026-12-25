@@ -36,7 +36,12 @@ from core.events import (
     TTSFirstAudioEvent,
     TurnStateEvent,
 )
-from llm.hedged_stream import HedgedLLMStreamer, get_hedge_ms, warmup_ollama_async
+from llm.hedged_stream import (
+    BREVITY_SYSTEM_PROMPT,
+    HedgedLLMStreamer,
+    get_hedge_ms,
+    warmup_ollama_async,
+)
 from stt.aec import WASAPILoopbackAEC, rms_dbfs
 from stt.streaming import LiveBargeInMonitor, VoskPartialAdapter
 from tts.reply_cache import ReplyAudioCache
@@ -372,6 +377,9 @@ class RealtimeVoiceRuntime:
         self._cache_engine_name = cache_engine_name
         self._killed = threading.Event()
         self._in_stream_chat = False
+        self.last_spoken_reply: str = ""
+        self.last_spoke_at_mono: Optional[float] = None
+        self.post_tts_cooldown_ms: float = max(0.0, _env_float("BUJJI_POST_TTS_COOLDOWN_MS", 650.0))
 
         db_override = os.environ.get("TURN_METRICS_DB_PATH", "").strip() or None
         self.metrics_store = metrics_store or TurnMetricsStore(db_path=db_override)
@@ -577,6 +585,62 @@ class RealtimeVoiceRuntime:
                 pass
         return ev
 
+    def record_spoken_reply(self, text: str) -> None:
+        """Remember the last spoken reply so low-confidence speaker echo tails can be rejected."""
+        cleaned = (text or "").strip()
+        if cleaned:
+            self.last_spoken_reply = cleaned
+            self.last_spoke_at_mono = time.perf_counter()
+
+    def is_echo_tail(
+        self,
+        transcript: str,
+        confidence: Optional[float],
+        *,
+        overlap_threshold: float = 0.40,
+        max_conf: float = 0.55,
+        window_s: float = 12.0,
+    ) -> tuple[bool, float]:
+        """Detect low-confidence speaker echo tails overlapping Bujji's last spoken reply."""
+        if not self.last_spoken_reply:
+            return False, 0.0
+        if self.last_spoke_at_mono is not None and (time.perf_counter() - self.last_spoke_at_mono) > window_s:
+            return False, 0.0
+        conf = 0.0 if confidence is None else float(confidence)
+        if conf >= max_conf:
+            return False, 0.0
+        import re as _re
+
+        tok_re = _re.compile(r"[a-z0-9]+")
+        hyp_toks = set(tok_re.findall((transcript or "").lower()))
+        ref_toks = set(tok_re.findall(self.last_spoken_reply.lower()))
+        # Filter trivial 1-char tokens so noise doesn't falsely match
+        hyp_toks = {t for t in hyp_toks if len(t) > 1}
+        ref_toks = {t for t in ref_toks if len(t) > 1}
+        if not hyp_toks or not ref_toks:
+            return False, 0.0
+        overlap = len(hyp_toks & ref_toks) / float(len(hyp_toks))
+        if overlap >= overlap_threshold:
+            logger.info(
+                "echo_tail_rejected conf=%.2f overlap=%.2f text=%r",
+                conf,
+                overlap,
+                (transcript or "")[:80],
+            )
+            return True, round(overlap, 3)
+        return False, round(overlap, 3)
+
+    def wait_post_tts_cooldown(self) -> float:
+        """Sleep briefly after TTS playback so speaker/room tail decays before recorder arms."""
+        if self.last_spoke_at_mono is None or self.post_tts_cooldown_ms <= 0.0:
+            return 0.0
+        elapsed_ms = (time.perf_counter() - self.last_spoke_at_mono) * 1000.0
+        remaining_ms = self.post_tts_cooldown_ms - elapsed_ms
+        if remaining_ms > 0.0:
+            time.sleep(remaining_ms / 1000.0)
+            return round(remaining_ms, 1)
+        return 0.0
+
     def stream_chat_and_speak(
         self,
         prompt: str,
@@ -626,7 +690,7 @@ class RealtimeVoiceRuntime:
         def _tee_tokens() -> Iterator[str]:
             for tok in streamer.stream(
                 prompt,
-                system_prompt=system_prompt,
+                system_prompt=(system_prompt or "").strip() or BREVITY_SYSTEM_PROMPT,
                 cancel_event=active_cancel,
                 on_first_token=_on_ft,
             ):
@@ -669,7 +733,10 @@ class RealtimeVoiceRuntime:
             self.aec.stop()
             self.barge_in_gate.reset_turn()
 
-        return "".join(collected).strip(), streamer.last_winner, streamer.last_first_token_ms
+        full_reply = "".join(collected).strip()
+        if full_reply:
+            self.record_spoken_reply(full_reply)
+        return full_reply, streamer.last_winner, streamer.last_first_token_ms
 
     def shutdown(self) -> None:
         self.barge_in_monitor.stop()
@@ -766,6 +833,7 @@ def run_s1_continuous_session(
             if tm.check_timeout():
                 print("  [Bujji] Silence timeout — returning to standby.")
                 break
+            runtime.wait_post_tts_cooldown()
             runtime.begin_partial_turn()
             audio = recorder.record()
             if audio is None:
