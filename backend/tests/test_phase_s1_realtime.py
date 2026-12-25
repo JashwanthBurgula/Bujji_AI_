@@ -779,3 +779,69 @@ def test_whatsapp_search_variants_keeps_mamahia_mamaya_cultural_aliases():
     variants = generate_contact_search_variants("mamahia")
     assert "Mamaya" in variants
     assert "Mama" in variants
+
+
+def test_stt_filter_accepts_short_yes_with_high_no_speech_prob():
+    from stt.filters import TranscriptionFilter
+
+    flt = TranscriptionFilter()
+    # Real Turn 4 & 5 failures: 'Yes.' (nsp=0.63, conf=0.61) and 'Yes!' (nsp=0.69, conf=0.52)
+    r1 = flt.filter("Yes.", language="en", avg_logprob=-0.49, no_speech_prob=0.63, audio_duration_s=1.12)
+    r2 = flt.filter("Yes!", language="en", avg_logprob=-0.65, no_speech_prob=0.69, audio_duration_s=1.04)
+    assert r1.accepted is True and r1.text.lower().startswith("yes")
+    assert r2.accepted is True and r2.text.lower().startswith("yes")
+
+
+def test_echo_confirm_saves_pending_and_yes_bujji_executes_command():
+    import voice_loop
+
+    voice_loop._consume_pending_echo()
+    fake_stt = MagicMock()
+    fake_llm = MagicMock()
+
+    # Turn 1: low-conf WhatsApp send triggers ECHO_CONFIRM and stores pending command
+    res1 = MagicMock(
+        accepted=True,
+        rejection_reason="",
+        text="Send where are you message to Ravi on WhatsApp",
+        language="en",
+        confidence=0.61,
+        is_ambiguous=False,
+    )
+    fake_stt.transcribe_numpy.return_value = res1
+    with patch.object(voice_loop, "_deliver_reply"):
+        assert voice_loop._run_turn(
+            audio=np.zeros(1600, dtype=np.float32),
+            stt=fake_stt,
+            llm=fake_llm,
+            tts_manager=MagicMock(),
+            speaker=MagicMock(),
+            turn=1,
+            debug_timing=False,
+        ) is True
+    assert voice_loop._has_pending_echo() is True
+
+    # Turn 2: "Yes, Bujji. Do it" executes stored command via tool_router, NOT chat LLM!
+    res2 = MagicMock(
+        accepted=True,
+        rejection_reason="",
+        text="Yes, Bujji. Do it",
+        language="en",
+        confidence=0.78,
+        is_ambiguous=False,
+    )
+    fake_stt.transcribe_numpy.return_value = res2
+    with patch.object(voice_loop.tool_router, "route", return_value=("super_brain", "Message sent.")) as mock_route, \
+         patch.object(voice_loop, "_deliver_reply"):
+        assert voice_loop._run_turn(
+            audio=np.zeros(1600, dtype=np.float32),
+            stt=fake_stt,
+            llm=fake_llm,
+            tts_manager=MagicMock(),
+            speaker=MagicMock(),
+            turn=2,
+            debug_timing=False,
+        ) is True
+    mock_route.assert_called_once_with("Send where are you message to Ravi on WhatsApp")
+    fake_llm.generate.assert_not_called()
+    assert voice_loop._has_pending_echo() is False

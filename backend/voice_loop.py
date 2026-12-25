@@ -359,6 +359,43 @@ def _deliver_audio(
 
 
 # ── One conversation turn ───────────────────────────────────────────────────
+_PENDING_ECHO_CONFIRM: Optional[tuple[str, float]] = None
+_PENDING_ECHO_TTL_S = 30.0
+_ECHO_AFFIRMATIVE_RE = re.compile(
+    r"^(?:(?:yes|yeah|yep|yup|ok|okay|sure|confirm|do\s+it|go\s+ahead|proceed)(?:[,.\s]+(?:bujji|please|do\s+it|go\s+ahead|send\s+it))*)\s*[.!]*$",
+    re.IGNORECASE,
+)
+_ECHO_NEGATIVE_RE = re.compile(
+    r"^(?:(?:no|nope|cancel|stop|never\s+mind|nevermind|abort)(?:[,.\s]+(?:bujji|please))*)\s*[.!]*$",
+    re.IGNORECASE,
+)
+
+
+def _store_pending_echo(command_text: str) -> None:
+    global _PENDING_ECHO_CONFIRM
+    _PENDING_ECHO_CONFIRM = (command_text.strip(), time.monotonic())
+
+
+def _has_pending_echo() -> bool:
+    global _PENDING_ECHO_CONFIRM
+    if _PENDING_ECHO_CONFIRM is None:
+        return False
+    _cmd, ts = _PENDING_ECHO_CONFIRM
+    if (time.monotonic() - ts) > _PENDING_ECHO_TTL_S:
+        _PENDING_ECHO_CONFIRM = None
+        return False
+    return True
+
+
+def _consume_pending_echo() -> Optional[str]:
+    global _PENDING_ECHO_CONFIRM
+    if not _has_pending_echo():
+        return None
+    cmd, _ts = _PENDING_ECHO_CONFIRM  # type: ignore[misc]
+    _PENDING_ECHO_CONFIRM = None
+    return cmd
+
+
 def _get_min_stt_confidence() -> float:
     raw = os.environ.get("BUJJI_STT_MIN_CONFIDENCE", "0.55").strip()
     try:
@@ -598,6 +635,36 @@ def _run_turn(
         except Exception:
             pass
 
+    # Check pending ECHO_CONFIRM command BEFORE gating so 'Yes' / 'Yes, Bujji' / 'Do it'
+    # immediately executes the exact confirmed utterance instead of hitting chat LLM.
+    _echo_confirmed_bypass = False
+    if _has_pending_echo() and result.confidence >= 0.40:
+        if _ECHO_AFFIRMATIVE_RE.match(text.strip()):
+            _confirmed_cmd = _consume_pending_echo()
+            if _confirmed_cmd:
+                logger.info("Turn %d: ECHO_CONFIRM AFFIRMATIVE -> executing %r", turn, _confirmed_cmd)
+                text = _confirmed_cmd
+                _echo_confirmed_bypass = True
+        elif _ECHO_NEGATIVE_RE.match(text.strip()):
+            _consume_pending_echo()
+            reply = "Cancelled." if lang != "te" else "Raddhu cheyabadindi."
+            print(f'\n  [Bujji ({lang.upper()})] {reply}\n')
+            _deliver_reply(
+                reply,
+                lang=lang,
+                tts_manager=tts_manager,
+                speaker=speaker,
+                wake_mode=wake_mode,
+                orb=orb,
+                timings=timings,
+                turn_manager=turn_manager,
+                tts_streamer=tts_streamer,
+                endpoint_monotonic=endpoint_monotonic,
+                cancel_event=cancel_event,
+                s1_runtime=s1_runtime,
+            )
+            return True
+
     # ── P1.6 Three-Tier Confidence Gate ───────────────────────────────────
     # >= 0.75: ACT | 0.55..0.75: ECHO_CONFIRM (actions) / ANSWER (chat) | < 0.55: ASK_REPEAT
     from stt.confidence import ConfidenceTier, evaluate_confidence
@@ -629,7 +696,9 @@ def _run_turn(
         task_id=task_id,
         has_pending_confirmation=_has_pending_confirm,
     )
-    if decision.tier in (ConfidenceTier.ASK_REPEAT, ConfidenceTier.ECHO_CONFIRM):
+    if (not _echo_confirmed_bypass) and decision.tier in (ConfidenceTier.ASK_REPEAT, ConfidenceTier.ECHO_CONFIRM):
+        if decision.tier == ConfidenceTier.ECHO_CONFIRM:
+            _store_pending_echo(text)
         reply = decision.spoken_prompt or (
             "Sarigga vinapadaledu. Malli cheppandi."
             if lang == "te"

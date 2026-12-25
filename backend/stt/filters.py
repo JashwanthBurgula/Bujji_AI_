@@ -240,11 +240,18 @@ class TranscriptionFilter:
             return base_result
 
         # Step 4: Whisper no-speech probability
-        # If confidence is solid (>= 0.40) and we transcribed multiple words, allow tolerance up to 0.80
-        # to prevent dropping clear user commands on brief mic pauses.
+        # If confidence is solid (>= 0.40) and we transcribed multiple words (or a short
+        # confirmation/control word like 'Yes.', 'No.', 'Stop.', 'Continue.'), allow tolerance
+        # up to 0.80 so brief replies after prompts are never silently dropped.
         effective_no_speech_threshold = self.no_speech_threshold
-        word_count = len(text.strip().split())
-        if confidence >= 0.40 and word_count >= 2:
+        stripped_tok = re.sub(r"[.,!?;:]+", "", text.strip().lower())
+        word_count = len(stripped_tok.split())
+        _short_confirm_tokens = {
+            "yes", "yeah", "yep", "yup", "sure", "no", "nope",
+            "stop", "wait", "cancel", "pause", "continue", "resume",
+            "avunu", "kaadu", "aapu", "raddhu",
+        }
+        if confidence >= 0.40 and (word_count >= 2 or stripped_tok in _short_confirm_tokens):
             effective_no_speech_threshold = max(effective_no_speech_threshold, 0.80)
 
         if no_speech_prob > effective_no_speech_threshold:
