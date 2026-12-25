@@ -263,6 +263,74 @@ class GeminiLLM:
 
         return USER_FALLBACK_REPLY
 
+    def stream_generate(
+        self,
+        user_message: str,
+        *,
+        history: Optional[List[dict]] = None,
+        extra_context: str = "",
+        detected_language: str = "en",
+        cancel_event=None,
+        _override_system: Optional[str] = None,
+    ):
+        """Stream text deltas from Gemini (`generate_content_stream`) for low-TTFT replies."""
+        if not self._api_key and self._client is None:
+            return
+        messages = build_chat_messages(
+            user_message,
+            system_prompt=self._system_prompt,
+            history=history,
+            extra_context=extra_context,
+            detected_language=detected_language,
+            override_system=_override_system,
+        )
+        system_text = ""
+        user_and_history = []
+        for msg in messages:
+            role = msg.get("role")
+            content = msg.get("content", "")
+            if role == "system":
+                system_text += str(content)
+            elif role == "user":
+                user_and_history.append(f"User: {content}")
+            elif role == "assistant":
+                user_and_history.append(f"Bujji: {content}")
+            else:
+                user_and_history.append(f"{role}: {content}")
+        input_text = "\n\n".join(user_and_history).strip() or user_message
+        config = types.GenerateContentConfig(
+            system_instruction=system_text or self._system_prompt,
+        )
+        stream_fn = getattr(self._client.models, "generate_content_stream", None)
+        if not callable(stream_fn):
+            full = self.generate(
+                user_message=user_message,
+                history=history,
+                extra_context=extra_context,
+                detected_language=detected_language,
+                _override_system=_override_system,
+            )
+            if full and (cancel_event is None or not cancel_event.is_set()):
+                yield full
+            return
+
+        started = time.time()
+        first_seen = False
+        for chunk in stream_fn(model=self.model, contents=input_text, config=config):
+            if cancel_event is not None and cancel_event.is_set():
+                return
+            delta = getattr(chunk, "text", None) or ""
+            if delta:
+                if not first_seen:
+                    first_seen = True
+                    self._pool.report_success(self._api_key)
+                    logger.info(
+                        "[BUJJI LLM] provider=gemini model=%s first_token_ms=%.0f (stream)",
+                        self.model,
+                        (time.time() - started) * 1000.0,
+                    )
+                yield delta
+
     @staticmethod
     def _map_thinking_level(reasoning_effort: str) -> str:
         """
