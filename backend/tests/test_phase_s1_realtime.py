@@ -714,3 +714,48 @@ def test_natural_command_extraction_and_confidence_rescue():
     )
     assert dec.tier == ConfidenceTier.ECHO_CONFIRM
     assert dec.should_call_llm is False
+
+
+def test_pause_for_wake_cancels_speaking_and_acting_only(tmp_path: Path):
+    store = TurnMetricsStore(db_path=tmp_path / "wake_pause.db")
+    rt = RealtimeVoiceRuntime(
+        llm=MagicMock(),
+        synthesize_fn=lambda _t, _l: b"WAV",
+        play_fn=lambda _w, _e: None,
+        metrics_store=store,
+        aec=WASAPILoopbackAEC(enabled=False),
+    )
+    try:
+        rt.turn_manager.open_session(reason="test", start_state=TurnState.LISTENING)
+        # Must NOT fire in LISTENING or THINKING
+        assert rt.pause_for_wake("pudgy", 1.0, 10992) is False
+        rt.turn_manager.transition(TurnState.THINKING, reason="utt")
+        assert rt.pause_for_wake("pudgy", 1.0, 10992) is False
+
+        # MUST fire in SPEAKING and save paused reply
+        rt.record_spoken_reply("Hyderabad has a rich Telugu culture.")
+        rt.turn_manager.transition(TurnState.SPEAKING, reason="tts")
+        assert rt.pause_for_wake("pudgy", 1.0, 10992) is True
+        assert rt.consume_interrupt_keyword() == "bujji"
+        assert rt.has_paused_context() is True
+        assert rt.pop_paused_context()[0] == "Hyderabad has a rich Telugu culture."
+
+        # Low-conf trigger ignored
+        rt.turn_manager.transition(TurnState.THINKING, reason="utt2")
+        rt.turn_manager.transition(TurnState.ACTING, reason="tool")
+        assert rt.pause_for_wake("boogie", 0.50, 1000) is False
+        # High-conf trigger pauses ACTING cleanly
+        assert rt.pause_for_wake("boogie", 0.95, 9000) is True
+        assert rt.consume_interrupt_keyword() == "bujji"
+    finally:
+        rt.shutdown()
+
+
+def test_orb_bridge_skips_auto_launch_in_test_mode():
+    from orb_bridge import OrbBridge
+
+    bridge = OrbBridge(enabled=True)
+    with patch.dict("os.environ", {"BUJJI_TEST_MODE": "1"}), \
+         patch("orb_bridge.subprocess.Popen") as mock_popen:
+        bridge._maybe_launch_electron_orb()
+    mock_popen.assert_not_called()
