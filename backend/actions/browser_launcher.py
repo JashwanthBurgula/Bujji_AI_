@@ -50,6 +50,11 @@ _BROWSER_EXES: Dict[str, str] = {
 }
 
 
+_DOMAIN_RE = re.compile(
+    r"^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}(?:/[^\s]*)?$"
+)
+
+
 def _normalize_url(target: str) -> str:
     target = target.strip()
     if target.startswith(("http://", "https://")):
@@ -59,6 +64,76 @@ def _normalize_url(target: str) -> str:
     if re.match(r"^[\w-]+\.[\w.-]+$", target):
         return "https://" + target
     return target
+
+
+def validate_and_normalize_url(target: str) -> Tuple[bool, str, str]:
+    """Validate a site alias, domain, or http(s) URL before launching any browser.
+
+    Returns (is_valid, normalized_url, error_reason).
+    Prose phrases like 'tell me a joke' or invalid schemes are strictly rejected.
+    """
+    raw = (target or "").strip()
+    if not raw:
+        return False, "", "empty URL target"
+    if any(ch.isspace() for ch in raw):
+        # Allow multi-word aliases only if explicitly in _KNOWN_SITES (e.g. 'whatsapp web', 'google maps')
+        alias = _KNOWN_SITES.get(raw.lower())
+        if alias:
+            return True, alias, ""
+        return False, "", f"target {raw!r} contains spaces and is not a known site"
+
+    alias = _KNOWN_SITES.get(raw.lower())
+    if alias:
+        return True, alias, ""
+
+    candidate = _normalize_url(raw)
+    parsed = urllib.parse.urlparse(candidate)
+    if parsed.scheme not in ("http", "https"):
+        return False, "", f"unsupported or missing scheme for {raw!r}"
+    if not parsed.netloc or "." not in parsed.netloc or any(ch.isspace() for ch in parsed.netloc):
+        return False, "", f"invalid domain {parsed.netloc!r}"
+    if parsed.hostname and not _DOMAIN_RE.match(parsed.hostname) and parsed.hostname != "localhost":
+        return False, "", f"invalid hostname {parsed.hostname!r}"
+    return True, candidate, ""
+
+
+def _expected_site_keyword(target: str, url: str) -> str:
+    """Derive a specific site/domain verification keyword (never generic 'chrome'/'edge')."""
+    t_low = (target or "").strip().lower()
+    if t_low in _KNOWN_SITES:
+        return t_low.replace("web", "").replace("google ", "").strip() or t_low
+    try:
+        host = (urllib.parse.urlparse(url).hostname or "").lower()
+        parts = [p for p in host.split(".") if p and p not in ("www", "m", "com", "org", "in", "ai", "net", "co", "io")]
+        if parts:
+            return parts[0]
+    except Exception:
+        pass
+    return t_low
+
+
+def _get_foreground_hwnd() -> Optional[int]:
+    """Capture currently focused window handle on Windows so background launches restore focus."""
+    if platform.system() != "Windows":
+        return None
+    try:
+        import ctypes
+
+        hwnd = int(ctypes.windll.user32.GetForegroundWindow())
+        return hwnd or None
+    except Exception:
+        return None
+
+
+def _restore_foreground_hwnd(hwnd: Optional[int]) -> None:
+    if not hwnd or platform.system() != "Windows":
+        return
+    try:
+        from computer.windows_agent import windows_agent
+
+        windows_agent.focus_window(hwnd)
+    except Exception as exc:
+        logger.debug("[Browser] Could not restore previous focus hwnd=%s: %s", hwnd, exc)
 
 
 def _get_installed_browsers() -> Dict[str, str]:
@@ -119,32 +194,61 @@ def _get_chrome_active_profile() -> str:
     return "Default"
 
 
-def _verify_and_focus_browser_window(target_keyword: str = "", timeout: float = 1.6) -> bool:
-    """Check if a browser window is visible and bring it to the foreground."""
+def _verify_and_focus_browser_window(
+    target_keyword: str = "",
+    timeout: float = 2.0,
+    *,
+    show_foreground: bool = False,
+    prev_hwnd: Optional[int] = None,
+) -> bool:
+    """Verify a window matching the expected site/domain keyword opened.
+
+    Never accepts an arbitrary unrelated browser window as proof of success.
+    Only focuses the browser tab when show_foreground=True; otherwise restores prev_hwnd.
+    """
     if platform.system() != "Windows":
         return True
+    kw = (target_keyword or "").strip().lower()
+    if not kw:
+        return False
     try:
         from computer.windows_agent import windows_agent
+
         end_time = time.time() + timeout
-        keywords = [k.lower() for k in ("chrome", "edge", "brave", "firefox", "opera", "youtube", target_keyword) if k]
         while time.time() < end_time:
             windows = windows_agent.get_open_windows()
             for w in windows:
                 title_low = w.get("title", "").lower()
-                if any(kw in title_low for kw in keywords):
-                    windows_agent.focus_window(w["hwnd"])
-                    logger.info("[Browser] Verified and focused browser window: %r (hwnd=%s)", w.get("title"), w.get("hwnd"))
+                if kw in title_low and "err_" not in title_low:
+                    if show_foreground:
+                        windows_agent.focus_window(w["hwnd"])
+                    elif prev_hwnd and prev_hwnd != w.get("hwnd"):
+                        _restore_foreground_hwnd(prev_hwnd)
+                    logger.info(
+                        "[Browser] Verified window %r for keyword=%r (fg=%s)",
+                        w.get("title"),
+                        kw,
+                        show_foreground,
+                    )
                     return True
             time.sleep(0.15)
     except Exception as e:
-        logger.warning("[Browser] Error checking/focusing browser window: %s", e)
+        logger.warning("[Browser] Error verifying browser window for %r: %s", kw, e)
+    if not show_foreground and prev_hwnd:
+        _restore_foreground_hwnd(prev_hwnd)
     return False
 
 
-def _launch_browser_process(url: str, browser: Optional[str] = None) -> bool:
+def _launch_browser_process(
+    url: str,
+    browser: Optional[str] = None,
+    *,
+    target_keyword: str = "",
+    show_foreground: bool = False,
+) -> bool:
     """
     Launch browser with robust Windows process creation, profile handling,
-    fail-safe browser failover (Chrome -> Edge), and foreground focus.
+    honest site-title verification, and focus discipline (background by default).
     """
     if platform.system() != "Windows":
         try:
@@ -153,6 +257,7 @@ def _launch_browser_process(url: str, browser: Optional[str] = None) -> bool:
         except Exception:
             return False
 
+    prev_hwnd = _get_foreground_hwnd()
     installed = _get_installed_browsers()
     launch_order: List[Tuple[str, str]] = []
 
@@ -161,7 +266,6 @@ def _launch_browser_process(url: str, browser: Optional[str] = None) -> bool:
         if b_key in installed:
             launch_order.append((b_key, installed[b_key]))
 
-    # Default priority: Chrome (user's preferred), Edge (system built-in fail-safe), others
     for b in ("chrome", "edge", "brave", "firefox", "opera"):
         if b in installed and (b, installed[b]) not in launch_order:
             launch_order.append((b, installed[b]))
@@ -170,75 +274,130 @@ def _launch_browser_process(url: str, browser: Optional[str] = None) -> bool:
     if hasattr(subprocess, "CREATE_NEW_PROCESS_GROUP"):
         flags |= subprocess.CREATE_NEW_PROCESS_GROUP
 
-    domain_hint = ""
-    try:
-        parsed = urllib.parse.urlparse(url)
-        domain_hint = parsed.netloc.split(".")[1] if "." in parsed.netloc else parsed.netloc
-    except Exception:
-        pass
+    domain_hint = target_keyword or _expected_site_keyword("", url)
 
     for b_name, exe in launch_order:
         args = [exe]
         if b_name == "chrome":
             profile = _get_chrome_active_profile()
             args.extend([f"--profile-directory={profile}", "--new-window"])
+            if not show_foreground:
+                args.append("--start-minimized")
         elif b_name in ("edge", "brave"):
             args.append("--new-window")
+            if not show_foreground:
+                args.append("--start-minimized")
         args.append(url)
 
         try:
-            logger.info("[Browser] Launching %s: %s", b_name, args)
+            logger.info("[Browser] Launching %s (fg=%s): %s", b_name, show_foreground, url)
             subprocess.Popen(args, creationflags=flags)
 
-            # Wait briefly and verify a visible window exists
-            if _verify_and_focus_browser_window(target_keyword=domain_hint, timeout=1.4):
+            if _verify_and_focus_browser_window(
+                target_keyword=domain_hint,
+                timeout=2.2,
+                show_foreground=show_foreground,
+                prev_hwnd=prev_hwnd,
+            ):
                 return True
 
-            logger.warning("[Browser] %s launched but no visible window detected. Trying next candidate...", b_name)
+            logger.warning(
+                "[Browser] %s window title did not verify keyword=%r. Trying next candidate...",
+                b_name,
+                domain_hint,
+            )
         except Exception as e:
             logger.warning("[Browser] Launch attempt failed for %s (%s): %s", b_name, exe, e)
 
-    # Final fallback: webbrowser.open
+    # Final fallback: webbrowser.open — STILL must pass honest window verification!
     try:
         logger.info("[Browser] Fallback to webbrowser.open for %s", url)
         webbrowser.open(url)
-        _verify_and_focus_browser_window(target_keyword=domain_hint, timeout=1.0)
-        return True
+        return _verify_and_focus_browser_window(
+            target_keyword=domain_hint,
+            timeout=1.5,
+            show_foreground=show_foreground,
+            prev_hwnd=prev_hwnd,
+        )
     except Exception as e:
         logger.error("[Browser] All launch methods failed for %s: %s", url, e)
         return False
 
 
-def open_url(target: str, browser: Optional[str] = None) -> ActionResult:
-    normalized = target.lower().strip()
-    url = (_KNOWN_SITES.get(normalized)
-           or _KNOWN_SITES.get(normalized.replace(" ", ""))
-           or _normalize_url(target))
-    logger.info("BrowserLauncher: %r -> %s (browser=%s)", target, url, browser)
+def open_url(
+    target: str,
+    browser: Optional[str] = None,
+    *,
+    show_foreground: bool = False,
+) -> ActionResult:
+    valid, url, reason = validate_and_normalize_url(target)
+    if not valid:
+        logger.warning("BrowserLauncher rejected invalid URL target %r: %s", target, reason)
+        return ActionResult(
+            success=False,
+            action=ActionType.OPEN_URL,
+            target=target,
+            message=f"I didn't open that because {reason}.",
+        )
+
+    keyword = _expected_site_keyword(target, url)
+    logger.info(
+        "BrowserLauncher: %r -> %s (browser=%s, keyword=%r, fg=%s)",
+        target,
+        url,
+        browser,
+        keyword,
+        show_foreground,
+    )
     if platform.system() != "Windows":
-        return ActionResult(success=True, action=ActionType.OPEN_URL, target=url,
-                            message=f"[mock] Opening {url}.")
+        return ActionResult(
+            success=True,
+            action=ActionType.OPEN_URL,
+            target=url,
+            message=f"[mock] Opening {url}.",
+        )
     try:
-        ok = _launch_browser_process(url, browser=browser)
+        ok = _launch_browser_process(
+            url,
+            browser=browser,
+            target_keyword=keyword,
+            show_foreground=show_foreground,
+        )
         if ok:
-            return ActionResult(success=True, action=ActionType.OPEN_URL, target=url,
-                                message=f"Opening {target}.")
-        else:
-            return ActionResult(success=False, action=ActionType.OPEN_URL, target=url,
-                                message=f"I tried to open {target}, but could not display the browser window.")
+            return ActionResult(
+                success=True,
+                action=ActionType.OPEN_URL,
+                target=url,
+                message=f"Opening {target}.",
+            )
+        return ActionResult(
+            success=False,
+            action=ActionType.OPEN_URL,
+            target=url,
+            message=f"I tried to open {target}, but could not verify that {keyword} loaded.",
+        )
     except Exception as e:
         logger.error("Browser launch failed: %s", e)
-        return ActionResult(success=False, action=ActionType.OPEN_URL, target=url,
-                            message=f"I couldn't open {target}: {e}")
+        return ActionResult(
+            success=False,
+            action=ActionType.OPEN_URL,
+            target=url,
+            message=f"I couldn't open {target}: {e}",
+        )
 
 
-def search_youtube(query: str, browser: Optional[str] = None) -> ActionResult:
+def search_youtube(
+    query: str,
+    browser: Optional[str] = None,
+    *,
+    show_foreground: bool = False,
+) -> ActionResult:
     """Open YouTube search results directly for a query."""
     q = (query or "").strip()
     if not q:
-        return open_url("youtube", browser=browser)
+        return open_url("youtube", browser=browser, show_foreground=show_foreground)
     url = f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(q)}"
-    res = open_url(url, browser=browser)
+    res = open_url(url, browser=browser, show_foreground=show_foreground)
     return ActionResult(
         success=res.success,
         action=ActionType.SEARCH_YOUTUBE,
@@ -248,7 +407,13 @@ def search_youtube(query: str, browser: Optional[str] = None) -> ActionResult:
     )
 
 
-def search_site(site: str, query: str, browser: Optional[str] = None) -> ActionResult:
+def search_site(
+    site: str,
+    query: str,
+    browser: Optional[str] = None,
+    *,
+    show_foreground: bool = False,
+) -> ActionResult:
     """Open an AI assistant or web site pre-filled with the user's query."""
     s = (site or "").strip().lower()
     q = (query or "").strip()
@@ -277,7 +442,13 @@ def search_site(site: str, query: str, browser: Optional[str] = None) -> ActionR
         url = f"https://en.wikipedia.org/w/index.php?search={urllib.parse.quote_plus(q)}" if q else "https://www.wikipedia.org"
     else:
         display = site.strip() or "Google"
-        url = f"https://www.google.com/search?q={urllib.parse.quote_plus(q)}" if q else open_url(display, browser=browser).target
+        if q:
+            url = f"https://www.google.com/search?q={urllib.parse.quote_plus(q)}"
+        else:
+            fallback_res = open_url(display, browser=browser, show_foreground=show_foreground)
+            if not fallback_res.success:
+                return fallback_res
+            url = fallback_res.target
 
     if q and s in ("gemini", "claude", "claude ai") and platform.system() == "Windows":
         try:
@@ -286,7 +457,7 @@ def search_site(site: str, query: str, browser: Optional[str] = None) -> ActionR
         except Exception:
             pass
 
-    res = open_url(url, browser=browser)
+    res = open_url(url, browser=browser, show_foreground=show_foreground)
     msg = (
         f"Searching {q} on {display}."
         if q and res.success

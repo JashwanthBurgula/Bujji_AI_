@@ -148,7 +148,7 @@ class ActionRouter:
 
                 return search_site(site_search, intent.extra.get("query", ""), browser=browser)
 
-            return open_url(target, browser=browser)
+            return open_url(target, browser=browser, show_foreground=True)
 
 
 

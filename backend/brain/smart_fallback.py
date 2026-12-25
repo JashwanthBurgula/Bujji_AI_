@@ -18,7 +18,7 @@ logger = logging.getLogger("bujji.brain.smart_fallback")
 _ACTION_CUE_RE = re.compile(
     r"\b(?:"
     r"open|launch|start|close|shut\s+down|quit|exit|kill|terminate|stop|"
-    r"send|message|text|ping|tell|whatsapp|call|ring|dial|"
+    r"send|message|text|ping|whatsapp|call|ring|dial|"
     r"play|pause|resume|skip|next|previous|volume|mute|unmute|brightness|"
     r"search|google|youtube|chatgpt|claude|gemini|perplexity|github|browser|website|"
     r"timer|alarm|remind|reminder|schedule|"
@@ -32,17 +32,33 @@ _ACTION_CUE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Phrases that start with wh-questions and have NO desktop action object
+# Leading vocative stripped before conversational/QA precedence check
+_VOCATIVE_PREFIX_RE = re.compile(
+    r"^(?:hey\s+|hi\s+|ok\s+|okay\s+)?bujji[\s,.:!?-]+",
+    re.IGNORECASE,
+)
+
+# Conversational / knowledge / joke / facts / time starters NEVER route to open_url
 _PURE_QA_PREFIX_RE = re.compile(
-    r"^(?:who\s+is|who\s+was|what\s+is|what\s+are|what\s+does|why\s+is|why\s+do|"
-    r"how\s+does|how\s+do\s+i|explain|define|tell\s+me\s+a\s+joke|tell\s+me\s+about)\b",
+    r"^(?:who\s+is|who\s+was|who\s+are|what\s+is|what\s+are|what\s+does|what\s+was|what'?s|"
+    r"why\s+is|why\s+do|why\s+does|how\s+does|how\s+do\s+i|how\s+to|when\s+is|where\s+is|"
+    r"explain|define|tell\s+me\b|tell\s+us\b|give\s+me\b|share\s+a\s+joke|make\s+me\s+laugh|"
+    r"(?:five|three|ten|\d+)\s+facts\b|a\s+joke\b|joke\b)\b",
     re.IGNORECASE,
 )
 
 
+def is_conversational_query(text: str) -> bool:
+    """True when an utterance is conversational/QA/joke/facts/time and must never open a URL."""
+    cleaned = _VOCATIVE_PREFIX_RE.sub("", (text or "").strip())
+    if not cleaned:
+        return False
+    return bool(_PURE_QA_PREFIX_RE.match(cleaned))
+
+
 def looks_like_action_request(text: str) -> bool:
     """Return True when an unmatched utterance looks like an actionable user command."""
-    t = (text or "").strip()
+    t = _VOCATIVE_PREFIX_RE.sub("", (text or "").strip())
     if not t:
         return False
     # Telugu script commands containing common Telugu verb endings/nouns
@@ -51,6 +67,13 @@ def looks_like_action_request(text: str) -> bool:
             return True
     if _PURE_QA_PREFIX_RE.match(t) and not re.search(
         r"\b(?:whatsapp|screenshot|volume|brightness|battery|cpu|ram|disk|my\s+screen|on\s+screen|chrome|youtube|spotify|notepad|timer|alarm)\b",
+        t,
+        re.IGNORECASE,
+    ):
+        return False
+    # Even if a site name appears inside "tell me five facts about...", conversational wins
+    if re.match(r"^(?:tell\s+me|tell\s+us|give\s+me)\b", t, re.IGNORECASE) and not re.search(
+        r"\b(?:on\s+whatsapp|send\s+|open\s+|launch\s+|search\s+|volume|brightness|timer|alarm|screenshot)\b",
         t,
         re.IGNORECASE,
     ):
@@ -121,8 +144,15 @@ def _dispatch_action_payload(payload: dict[str, Any], original_text: str, lang: 
         return ("smart_action", res.message)
 
     if action == "open_url":
+        # Hard guard: conversational/QA/joke/facts utterances NEVER become browser URLs
+        if is_conversational_query(original_text) and not re.search(
+            r"\b(?:open|launch|go\s+to|visit|show\s+me)\b", original_text, re.IGNORECASE
+        ):
+            logger.info("[SmartFallback] Blocked open_url for conversational query: %r", original_text[:80])
+            return None
         from actions.browser_launcher import open_url
-        res = open_url(str(payload.get("target") or "").strip())
+        explicit_fg = bool(re.search(r"\b(?:open|launch|show\s+me)\b", original_text, re.IGNORECASE))
+        res = open_url(str(payload.get("target") or "").strip(), show_foreground=explicit_fg)
         return ("smart_action", res.message)
 
     if action == "search_web":
@@ -132,14 +162,21 @@ def _dispatch_action_payload(payload: dict[str, Any], original_text: str, lang: 
 
     if action == "search_youtube":
         from actions.browser_launcher import search_youtube
-        res = search_youtube(str(payload.get("query") or payload.get("target") or "").strip())
+        q = str(payload.get("query") or payload.get("target") or "").strip()
+        if re.search(r"\b(?:show\s+me|open\s+youtube)\b", original_text, re.IGNORECASE):
+            res = search_youtube(q, show_foreground=True)
+        else:
+            res = search_youtube(q)
         return ("smart_action", res.message)
 
     if action == "search_ai":
         from actions.browser_launcher import search_site
         site = str(payload.get("site") or "chatgpt").strip()
         q = str(payload.get("query") or payload.get("target") or "").strip()
-        res = search_site(site, q)
+        if re.search(r"\bshow\s+me\b", original_text, re.IGNORECASE):
+            res = search_site(site, q, show_foreground=True)
+        else:
+            res = search_site(site, q)
         return ("smart_action", res.message)
 
     if action == "play_music":
