@@ -336,6 +336,31 @@ class ApplicationAgent:
             clean_msg = "Hello"
 
         logger.info("[WhatsAppAgent] Initiating message to %r (len=%d)", recipient_query, len(clean_msg))
+        # Fail-closed fuzzy contact check BEFORE opening WhatsApp (never blind-send, never waste 22s typing typo!)
+        try:
+            fuzzy_res = contact_resolver.resolve(recipient_query)
+            if fuzzy_res.status == "ambiguous" and fuzzy_res.candidates:
+                cand_names = [c.canonical_name for c in fuzzy_res.candidates[:3]]
+                prompt = fuzzy_res.clarification_question or (
+                    f"Did you mean {cand_names[0]}? Please confirm before I send."
+                )
+                logger.info(
+                    "[WhatsAppAgent] Ambiguous/fuzzy recipient %r -> asking confirmation (%d candidates).",
+                    recipient_query,
+                    len(cand_names),
+                )
+                return {
+                    "success": False,
+                    "status": "needs_confirmation",
+                    "contact": cand_names[0],
+                    "candidates": cand_names,
+                    "phone": cand_names[0],
+                    "message": prompt,
+                    "verified": False,
+                }
+        except Exception as _f_err:
+            logger.debug("[WhatsAppAgent] Pre-check contact_resolver skipped: %s", _f_err)
+
         # Do NOT prefill ?text= AND paste via clipboard (prevents duplicate double-send!)
         ok, contact_name, digits_phone = self._open_whatsapp_chat(recipient_query, prefilled_text="")
         if not ok:

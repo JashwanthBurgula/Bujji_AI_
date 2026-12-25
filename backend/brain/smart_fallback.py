@@ -264,18 +264,75 @@ def _dispatch_action_payload(payload: dict[str, Any], original_text: str, lang: 
     return None
 
 
+def extract_natural_command(text: str) -> Optional[dict[str, Any]]:
+    """Deterministic context-free extraction for messy spoken WhatsApp/message phrasings.
+
+    Works offline without any LLM round-trip, e.g.:
+      - 'send a where are you message to Ravi in WhatsApp'
+      - 'send where are you message to Ravi'
+      - 'text Ravi asking where are you'
+      - 'tell Ravi I will be late on WhatsApp'
+    """
+    cleaned = _VOCATIVE_PREFIX_RE.sub("", (text or "").strip())
+    cleaned = cleaned.strip(" .,!?")
+    if not cleaned:
+        return None
+
+    patterns = (
+        # "send (a) <msg> message to <recip> (in/on whatsapp)"
+        re.compile(
+            r"^send\s+(?:a\s+|an\s+|the\s+)?(?P<msg>.+?)\s+message\s+to\s+(?P<recip>.+?)(?:\s+(?:in|on)\s+whatsapp)?$",
+            re.IGNORECASE,
+        ),
+        # "send (a) message to <recip> (saying/that/asking) <msg>"
+        re.compile(
+            r"^send\s+(?:a\s+|an\s+)?message\s+to\s+(?P<recip>.+?)\s+(?:saying|that|asking)\s+(?P<msg>.+?)(?:\s+(?:in|on)\s+whatsapp)?$",
+            re.IGNORECASE,
+        ),
+        # "text/message/ping <recip> (saying/asking/that) <msg>"
+        re.compile(
+            r"^(?:text|message|ping)\s+(?P<recip>.+?)\s+(?:saying|asking|that)\s+(?P<msg>.+?)(?:\s+(?:in|on)\s+whatsapp)?$",
+            re.IGNORECASE,
+        ),
+        # "tell <recip> <msg> on/in whatsapp"
+        re.compile(
+            r"^tell\s+(?P<recip>.+?)\s+(?:that\s+)?(?P<msg>.+?)\s+(?:in|on)\s+whatsapp$",
+            re.IGNORECASE,
+        ),
+    )
+    for pat in patterns:
+        m = pat.match(cleaned)
+        if m:
+            recip = m.group("recip").strip(" ,.!?")
+            msg = m.group("msg").strip(" ,.!?")
+            if recip and msg:
+                return {
+                    "action": "send_whatsapp_message",
+                    "recipient": recip,
+                    "message": msg,
+                }
+    return None
+
+
 def try_smart_action_fallback(
     text: str,
     llm: Any,
     language: str = "en",
 ) -> Optional[Tuple[str, str]]:
     """
-    If text looks like an actionable command missed by regexes, ask Gemini/LLM
-    once for structured JSON action dispatch and execute it.
+    If text looks like an actionable command missed by regexes, first try deterministic
+    natural-phrasing extraction, then ask Gemini/LLM once for structured JSON action dispatch.
     Returns (tool_name, reply_text) or None to let normal LLM chat run.
     """
     if not looks_like_action_request(text):
         return None
+
+    natural_payload = extract_natural_command(text)
+    if natural_payload is not None:
+        logger.info("[SmartFallback] Deterministic natural command parsed: action=%s", natural_payload.get("action"))
+        dispatched = _dispatch_action_payload(natural_payload, text, lang=language)
+        if dispatched is not None:
+            return dispatched
 
     client = getattr(llm, "_client", None)
     model = getattr(llm, "model", None)

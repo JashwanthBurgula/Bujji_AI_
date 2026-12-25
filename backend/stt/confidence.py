@@ -73,7 +73,13 @@ _CONFIRM_REPLY_TOKENS = frozenset({
     "avunu", "kaadu", "raddhu", "aapu", "sare",
 })
 
+_CLEAR_MSG_CMD_RE = re.compile(
+    r"\b(?:send|text|message|whatsapp|call)\b.*\b(?:to|on\s+whatsapp|in\s+whatsapp)\b",
+    re.IGNORECASE,
+)
+
 _SAFE_KNOWN_DIRECT_CONF = 0.55
+_RESCUE_CONFIRM_CONF = 0.45
 
 
 def is_destructive_action(text: str) -> bool:
@@ -142,6 +148,21 @@ def evaluate_confidence(
             should_call_llm=False,
             spoken_prompt=None,
             reason=f"pending_confirmation_reply conf={conf:.2f}",
+        )
+    elif _RESCUE_CONFIRM_CONF <= conf < low and _CLEAR_MSG_CMD_RE.search(clean_text):
+        prompt = (
+            f"Meeru '{clean_text}' annara? Confirm cheyandi."
+            if lang == "te"
+            else f"Did you say {clean_text}? Please confirm."
+        )
+        decision = ConfidenceDecision(
+            tier=ConfidenceTier.ECHO_CONFIRM,
+            confidence=conf,
+            is_action=True,
+            language=lang,
+            should_call_llm=False,
+            spoken_prompt=prompt,
+            reason=f"rescued_msg_cmd conf={conf:.2f} in [{_RESCUE_CONFIRM_CONF:.2f}, {low:.2f})",
         )
     elif conf < low:
         prompt = (

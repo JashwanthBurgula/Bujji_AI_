@@ -76,19 +76,49 @@ def _truncate_join(items: List[str], sep: str, max_chars: int) -> str:
 
 
 def _load_local_contact_names(contacts_db: Optional[Path] = None) -> List[str]:
-    """Read display names only (never phone numbers) from local SQLite contacts DB if present."""
+    """Read display names & aliases only (never phone numbers or log output) from local SQLite contacts DB."""
+    if os.environ.get("BUJJI_LOCAL_CONTACT_BIAS", "true").strip().lower() not in {"1", "true", "yes", "on"}:
+        return []
     try:
         if contacts_db is None:
-            from paths import CONTACTS_DB
+            env_db = os.environ.get("BUJJI_CONTACTS_DB_PATH", "").strip()
+            if env_db:
+                contacts_db = Path(env_db).expanduser()
+            else:
+                from paths import CONTACTS_DB
 
-            contacts_db = Path(CONTACTS_DB)
+                contacts_db = Path(CONTACTS_DB)
         if not contacts_db.exists():
             return []
+        names: List[str] = []
         with closing(sqlite3.connect(str(contacts_db), timeout=1.0)) as conn:
-            rows = conn.execute(
-                "SELECT canonical_name FROM contacts LIMIT 40"
-            ).fetchall()
-        return [str(r[0]).strip() for r in rows if r and r[0]]
+            cols = {
+                str(r[1]).lower()
+                for r in conn.execute("PRAGMA table_info(contacts)").fetchall()
+            }
+            if "canonical_name" not in cols:
+                return []
+            if "aliases" in cols:
+                rows = conn.execute(
+                    "SELECT canonical_name, aliases FROM contacts LIMIT 50"
+                ).fetchall()
+                for r in rows:
+                    if r and r[0]:
+                        names.append(str(r[0]).strip())
+                    if r and len(r) > 1 and r[1]:
+                        raw_a = str(r[1]).strip()
+                        try:
+                            parsed = json.loads(raw_a)
+                            if isinstance(parsed, list):
+                                names.extend(str(a).strip() for a in parsed if a)
+                        except Exception:
+                            names.extend(p.strip() for p in raw_a.split(",") if p.strip())
+            else:
+                rows = conn.execute(
+                    "SELECT canonical_name FROM contacts LIMIT 50"
+                ).fetchall()
+                names.extend(str(r[0]).strip() for r in rows if r and r[0])
+        return _dedupe_keep_order(names)[:50]
     except Exception:
         # Missing/migrating local DB must never block STT startup
         return []
