@@ -46,7 +46,7 @@ jobs:
         run: python backend\run.py --help
 
       - name: Lint core modules with Ruff
-        run: ruff check backend/agents/base.py backend/tools/registry.py backend/tools/brain_tool.py backend/llm/api_pool.py backend/llm/gemini.py backend/memory/service.py backend/security backend/contacts backend/core backend/computer/windows_agent.py backend/computer/vision_fallback.py backend/tools/screen_vision_tool.py backend/voice backend/stt/streaming.py backend/stt/silence_detector.py backend/stt/vocab.py backend/stt/confidence.py backend/stt/silero_vad.py backend/tts/streamer.py backend/orb_bridge.py evals/voice/record_set.py evals/voice/benchmark_stt.py backend/tests/test_phase1_continuous.py backend/tests/test_phase1_5_speed.py backend/tests/test_phase1_6_ears.py backend/tests/test_api_pool.py
+        run: ruff check backend/agents/base.py backend/tools/registry.py backend/tools/brain_tool.py backend/llm/api_pool.py backend/llm/gemini.py backend/memory/service.py backend/security backend/contacts backend/core backend/computer/windows_agent.py backend/computer/vision_fallback.py backend/tools/screen_vision_tool.py backend/voice backend/stt/streaming.py backend/stt/silence_detector.py backend/stt/vocab.py backend/stt/confidence.py backend/stt/silero_vad.py backend/tts/streamer.py backend/orb_bridge.py evals/voice/record_set.py evals/voice/benchmark_stt.py backend/tests/test_phase1_continuous.py backend/tests/test_phase1_5_speed.py backend/tests/test_phase1_6_ears.py backend/tests/test_phase_live_fixes.py backend/tests/test_api_pool.py
 
       - name: Run unit & mock test suites (skip hardware/live)
         run: |
@@ -63,4 +63,5 @@ jobs:
             backend\tests\test_phase1_continuous.py `
             backend\tests\test_phase1_5_speed.py `
             backend\tests\test_phase1_6_ears.py `
+            backend\tests\test_phase_live_fixes.py `
             -m "not hardware and not live" -v --durations=20 --timeout=60 --tb=short
