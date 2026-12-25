@@ -298,9 +298,14 @@ class GeminiLLM:
             else:
                 user_and_history.append(f"{role}: {content}")
         input_text = "\n\n".join(user_and_history).strip() or user_message
-        config = types.GenerateContentConfig(
-            system_instruction=system_text or self._system_prompt,
-        )
+        cfg_kwargs = dict(system_instruction=system_text or self._system_prompt)
+        afc_cls = getattr(types, "AutomaticFunctionCallingConfig", None)
+        if afc_cls is not None:
+            try:
+                cfg_kwargs["automatic_function_calling"] = afc_cls(disable=True)
+            except Exception:
+                pass
+        config = types.GenerateContentConfig(**cfg_kwargs)
         stream_fn = getattr(self._client.models, "generate_content_stream", None)
         if not callable(stream_fn):
             full = self.generate(
@@ -314,22 +319,45 @@ class GeminiLLM:
                 yield full
             return
 
+        candidate_models = [self.model]
+        for alt in ("gemini-flash-lite-latest", "gemini-3.5-flash-lite"):
+            if alt not in candidate_models:
+                candidate_models.append(alt)
+
         started = time.time()
         first_seen = False
-        for chunk in stream_fn(model=self.model, contents=input_text, config=config):
+        last_exc: Optional[Exception] = None
+        for cur_model in candidate_models:
             if cancel_event is not None and cancel_event.is_set():
                 return
-            delta = getattr(chunk, "text", None) or ""
-            if delta:
-                if not first_seen:
-                    first_seen = True
-                    self._pool.report_success(self._api_key)
-                    logger.info(
-                        "[BUJJI LLM] provider=gemini model=%s first_token_ms=%.0f (stream)",
-                        self.model,
-                        (time.time() - started) * 1000.0,
-                    )
-                yield delta
+            try:
+                for chunk in stream_fn(model=cur_model, contents=input_text, config=config):
+                    if cancel_event is not None and cancel_event.is_set():
+                        return
+                    delta = getattr(chunk, "text", None) or ""
+                    if delta:
+                        if not first_seen:
+                            first_seen = True
+                            self._pool.report_success(self._api_key)
+                            logger.info(
+                                "[BUJJI LLM] provider=gemini model=%s first_token_ms=%.0f (stream)",
+                                cur_model,
+                                (time.time() - started) * 1000.0,
+                            )
+                        yield delta
+                if first_seen:
+                    return
+            except Exception as exc:
+                last_exc = exc
+                logger.warning(
+                    "[BUJJI LLM] stream_generate model=%s failed: %s",
+                    cur_model,
+                    self._safe_error(exc),
+                )
+                if first_seen:
+                    return
+        if last_exc is not None:
+            raise last_exc
 
     @staticmethod
     def _map_thinking_level(reasoning_effort: str) -> str:

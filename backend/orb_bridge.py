@@ -21,8 +21,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+import subprocess
 import threading
 import time
+from pathlib import Path
 from typing import Optional, Set
 
 logger = logging.getLogger(__name__)
@@ -59,6 +62,7 @@ class OrbBridge:
         self._last_level_sent_at: float = 0.0
         self._running = False
         self._bind_failed = False
+        self._orb_proc: Optional[subprocess.Popen] = None
 
     @property
     def is_running(self) -> bool:
@@ -94,6 +98,35 @@ class OrbBridge:
         )
         self._thread.start()
         self._ready_event.wait(timeout=timeout_s)
+        self._maybe_launch_electron_orb()
+
+    def _maybe_launch_electron_orb(self) -> None:
+        """Auto-spawn the local 180x180 Electron Orb overlay if no client is connected."""
+        if not self.enabled or self._bind_failed:
+            return
+        if os.environ.get("BUJJI_TEST_MODE", "").strip() == "1":
+            return
+        if os.environ.get("BUJJI_AUTO_LAUNCH_ORB", "1").strip().lower() in {"0", "false", "no", "off"}:
+            return
+        # Give an already-running Orb (e.g. launched by start_bujji.bat) a moment to connect
+        time.sleep(0.35)
+        if self.client_count > 0:
+            return
+        orb_dir = Path(__file__).resolve().parent.parent / "orb"
+        electron_exe = orb_dir / "node_modules" / "electron" / "dist" / "electron.exe"
+        if not electron_exe.is_file():
+            logger.debug("[OrbBridge] Electron executable not found at %s", electron_exe)
+            return
+        try:
+            self._orb_proc = subprocess.Popen(
+                [str(electron_exe), "."],
+                cwd=str(orb_dir),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            logger.info("[OrbBridge] Auto-launched Electron Orb overlay (pid=%d).", self._orb_proc.pid)
+        except Exception as exc:
+            logger.warning("[OrbBridge] Could not auto-launch Electron Orb: %s", exc)
 
     def send(self, state: str, level: float = 0.0) -> None:
         """
@@ -204,6 +237,17 @@ class OrbBridge:
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=2.0)
         self._thread = None
+        proc = self._orb_proc
+        self._orb_proc = None
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2.0)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
 
     def _schedule_broadcast(self, payload: str) -> None:
         """Runs on the bridge asyncio event loop to fan out payload."""
