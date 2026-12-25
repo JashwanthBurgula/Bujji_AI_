@@ -561,14 +561,14 @@ class TestLiveBugPrecisionFixes:
             assert "new projects 2027" in r[1]
             mock_site.assert_called_once()
 
-        # Verify CPU default Whisper model is 'base' when env override is unset
+        # Verify CPU default Whisper model is 'small' (P1.6 owner decision) when env override is unset
         with patch.dict("os.environ", {}, clear=False):
             import os
             orig = os.environ.pop("BUJJI_WHISPER_MODEL", None)
             try:
                 with patch("stt.config._cuda_available", return_value=False):
                     cfg = STTConfig.from_env()
-                    assert cfg.model_size == "base"
+                    assert cfg.model_size == "small"
             finally:
                 if orig is not None:
                     os.environ["BUJJI_WHISPER_MODEL"] = orig

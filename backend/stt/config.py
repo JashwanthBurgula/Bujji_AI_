@@ -63,7 +63,7 @@ class STTConfig:
     post_roll_ms: int = 300            # Continue recording 300ms after key release for word endings
 
     # ── 3. Model & faster-whisper Decoding ───────────────────────────────────
-    model_size: str = "base"           # CPU-fast default ('base': ~1.2s, ~150MB); GPU upgrades to large-v3-turbo
+    model_size: str = "small"          # CPU default ('small' per owner P1.6 decision); GPU upgrades to large-v3-turbo
     device: str = "auto"               # 'auto', 'cpu', or 'cuda'
     compute_type: str = "auto"         # 'auto', 'int8', 'float16', 'int8_float16'
     stt_language: str = "en"           # 'en', 'te', or 'auto' (default: 'en' to avoid auto-detect misfires)
@@ -134,8 +134,8 @@ class STTConfig:
         if lang not in ("en", "te", "auto"):
             lang = "en"
 
-        # Model: default 'base' until P1.6 personal benchmark selects winner via BUJJI_WHISPER_MODEL
-        model_size = os.environ.get("BUJJI_WHISPER_MODEL", "base").strip()
+        # Model: default 'small' (owner P1.6 decision, EN-first scope); override via BUJJI_WHISPER_MODEL
+        model_size = os.environ.get("BUJJI_WHISPER_MODEL", "small").strip()
         if not model_size:
             from voice.contracts import StreamingSTTError
 
