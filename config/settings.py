@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     # Phase 1.5 Speed & Honest Metrics
     BUJJI_TTS_EN: str = 'edge'            # 'edge' (fast default) | 'xtts' (opt-in voice cloning)
     BUJJI_STT_MIN_CONFIDENCE: float = 0.55
+    # Phase P1.6 Ears (STT accuracy, vocab biasing, Silero VAD, 3-tier confidence)
+    BUJJI_STT_HIGH_CONFIDENCE: float = 0.75
+    BUJJI_STT_VOCAB_PATH: str = ''
+    BUJJI_STT_VAD_ENGINE: str = 'silero'  # 'silero' (with EnergyVAD fallback) | 'energy'
 
     # Privacy & Memory Exclusions (Decision D3, ADR-008)
     gemini_excluded_memory_categories: list[str] = ["contacts", "relationships"]

@@ -499,20 +499,40 @@ def _run_turn(
     print(f'  [You ({lang.upper()})] {text}')
     logger.info('Turn %d: STT OK lang=%s conf=%.2f text=%r', turn, lang, result.confidence, text[:60])
 
-    # ── Phase 1.5 Confidence Gate: never send low-confidence transcripts to LLM ──
-    min_conf = _get_min_stt_confidence()
-    if result.confidence is not None and result.confidence < min_conf:
-        logger.info(
-            "Turn %d: Confidence gate triggered (conf=%.2f < %.2f, lang=%s); asking to repeat without calling LLM.",
-            turn,
-            result.confidence,
-            min_conf,
-            lang,
+    # Push final transcript to Orb live pill (if running)
+    if orb is not None and hasattr(orb, "send_transcript"):
+        try:
+            tid = turn_manager.active_turn_id if turn_manager is not None else turn
+            orb.send_transcript(text, is_final=True, turn_id=tid)
+        except Exception:
+            pass
+
+    # ── P1.6 Three-Tier Confidence Gate ───────────────────────────────────
+    # >= 0.75: ACT | 0.55..0.75: ECHO_CONFIRM (actions) / ANSWER (chat) | < 0.55: ASK_REPEAT
+    from stt.confidence import ConfidenceTier, evaluate_confidence
+
+    _lower_t = text.strip().lower()
+    _looks_like_action = any(
+        _lower_t.startswith(v)
+        for v in (
+            "open ", "close ", "launch ", "start ", "call ", "message ",
+            "send ", "delete ", "set ", "mute", "unmute", "volume ",
+            "brightness ", "lock ", "shutdown", "restart",
         )
-        reply = (
+    ) or any(w in _lower_t for w in ("cheyyi", "pampu", "penchu", "thagginchu", "aapeyi"))
+    task_id = turn_manager.active_task_id if turn_manager is not None else f"turn-{turn}"
+    decision = evaluate_confidence(
+        result.confidence,
+        text,
+        language=lang,
+        is_action=_looks_like_action,
+        task_id=task_id,
+    )
+    if decision.tier in (ConfidenceTier.ASK_REPEAT, ConfidenceTier.ECHO_CONFIRM):
+        reply = decision.spoken_prompt or (
             "Sarigga vinapadaledu. Malli cheppandi."
             if lang == "te"
-            else f"I think you said {text}, but I wasn't sure. Could you repeat?"
+            else "I didn't catch that clearly. Could you please repeat?"
         )
         print(f'\n  [Bujji ({lang.upper()})] {reply}\n')
         if turn_manager is not None:
@@ -1028,6 +1048,9 @@ def run_phase3_loop(
         language_fallback=LANGUAGE_FALLBACK,    # "en"
     )
     logger.info("Whisper '%s' loaded — RAM: %.0f MB", stt.model_size, _ram_mb())
+    # Warm STT model in background so first spoken turn avoids cold JIT latency
+    if hasattr(stt, "preload_async"):
+        stt.preload_async()
     # ── LLM Provider (Gemini / Ollama via factory) ───────────────────────
     num_ctx_env = int(os.environ.get("BUJJI_NUM_CTX", str(num_ctx)))
     llm = create_llm(
