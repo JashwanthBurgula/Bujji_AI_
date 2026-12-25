@@ -583,3 +583,134 @@ def test_direct_edge_tts_fast_route_for_dynamic_en():
         )
     assert wav2 == b"XTTS_WAV"
     fake_mgr.generate_speech.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# 8. S1.3 Vosk Bujji Aliases, ACTING Keyword Pause, Resume, Local Vocab, Fuzzy Confirm
+# ---------------------------------------------------------------------------
+
+
+def test_barge_grammar_uses_vosk_known_aliases_and_canonicalizes():
+    from voice.runtime import (
+        _BARGE_KEYWORD_GRAMMAR,
+        _BARGE_KEYWORDS,
+        canonicalize_barge_keyword,
+        is_resume_command,
+    )
+
+    assert "bujji" not in _BARGE_KEYWORDS, "Raw 'bujji' is OOV in vosk-model-small-en-in"
+    for alias in ("boogie", "bogie", "buggy", "pudgy", "budge"):
+        assert alias in _BARGE_KEYWORDS
+        assert alias in _BARGE_KEYWORD_GRAMMAR
+        assert canonicalize_barge_keyword(alias) == "bujji"
+    assert canonicalize_barge_keyword("stop") == "stop"
+    assert is_resume_command("continue") is True
+    assert is_resume_command("Resume please") is True
+    assert is_resume_command("open youtube") is False
+
+
+def test_barge_in_gate_acting_state_is_keyword_only(tmp_path: Path):
+    from voice.runtime import BargeInGate
+    from voice.turn_manager import TurnManager
+
+    store = TurnMetricsStore(db_path=tmp_path / "acting.db")
+    tm = TurnManager(metrics_store=store)
+    tm.open_session(reason="test", start_state=TurnState.LISTENING)
+    tm.transition(TurnState.THINKING, reason="utt")
+    tm.transition(TurnState.ACTING, reason="long_tool")
+
+    loud = np.full(640, 0.5, dtype=np.float32)
+
+    # Without keyword spotter during ACTING -> MUST fail closed (never interrupt blindly)
+    gate_no_kw = BargeInGate(
+        turn_manager=tm,
+        rms_threshold_db=-22.0,
+        min_consecutive_frames=3,
+        require_keyword=False,
+        keyword_checker=None,
+    )
+    assert [gate_no_kw.evaluate_frame(loud) for _ in range(5)] == [False] * 5
+
+    # With keyword spotter returning None -> MUST NOT interrupt
+    kw_fn = MagicMock(return_value=None)
+    gate_kw = BargeInGate(
+        turn_manager=tm,
+        rms_threshold_db=-22.0,
+        min_consecutive_frames=3,
+        require_keyword=False,
+        keyword_checker=kw_fn,
+    )
+    assert [gate_kw.evaluate_frame(loud) for _ in range(3)] == [False, False, False]
+
+    # With keyword spotter matching canonical 'bujji' -> pauses ACTING task cleanly
+    kw_fn.return_value = "bujji"
+    assert [gate_kw.evaluate_frame(loud) for _ in range(3)] == [False, False, True]
+    assert gate_kw.last_keyword == "bujji"
+
+
+def test_local_contact_vocab_reads_names_and_aliases_without_phones(tmp_path: Path):
+    import json
+    import sqlite3
+    from stt.vocab import _load_local_contact_names
+
+    db = tmp_path / "contacts.db"
+    con = sqlite3.connect(str(db))
+    con.execute("CREATE TABLE contacts (canonical_name TEXT, phone TEXT, aliases TEXT)")
+    con.execute(
+        "INSERT INTO contacts VALUES (?, ?, ?)",
+        ("TestPerson", "+919999999999", json.dumps(["Tester", "TP"])),
+    )
+    con.commit()
+    con.close()
+
+    with patch.dict("os.environ", {"BUJJI_LOCAL_CONTACT_BIAS": "true"}):
+        names = _load_local_contact_names(db)
+    assert "TestPerson" in names and "Tester" in names and "TP" in names
+    assert all("9999" not in n for n in names)
+
+    with patch.dict("os.environ", {"BUJJI_LOCAL_CONTACT_BIAS": "false"}):
+        assert _load_local_contact_names(db) == []
+
+
+def test_whatsapp_fuzzy_match_asks_confirmation_never_blind_sends():
+    from computer.application_agent import ApplicationAgent
+    from contacts.contact_resolver import ResolutionResult
+    from contacts.models import Contact
+
+    agent = ApplicationAgent()
+    cand = Contact(canonical_name="Ravi Kumar", phone="+910000000012")
+    ambig = ResolutionResult(
+        resolved=False,
+        status="ambiguous",
+        candidates=[cand],
+        clarification_question="Did you mean Ravi Kumar?",
+    )
+    with patch("computer.application_agent.contact_resolver.resolve", return_value=ambig), \
+         patch.object(agent, "_open_whatsapp_chat") as mock_open:
+        res = agent.send_whatsapp_message("Rvi Kumr", "Where are you")
+    assert res["success"] is False
+    assert res["status"] == "needs_confirmation"
+    assert res["contact"] == "Ravi Kumar"
+    mock_open.assert_not_called()
+
+
+def test_natural_command_extraction_and_confidence_rescue():
+    from brain.smart_fallback import extract_natural_command
+
+    p1 = extract_natural_command("Bujji, send a where are you message to Ravi in WhatsApp")
+    assert p1 == {"action": "send_whatsapp_message", "recipient": "Ravi", "message": "where are you"}
+    p2 = extract_natural_command("text Ravi asking where he is")
+    assert p2 == {"action": "send_whatsapp_message", "recipient": "Ravi", "message": "where he is"}
+    p3 = extract_natural_command("tell Ravi I will be late on WhatsApp")
+    assert p3 == {"action": "send_whatsapp_message", "recipient": "Ravi", "message": "I will be late"}
+
+    # Clear message command at conf=0.48 rescues to ECHO_CONFIRM (never blind-send, never lost)
+    dec = evaluate_confidence(
+        0.48,
+        "Send where are you message to Ravi in WhatsApp",
+        language="en",
+        is_action=True,
+        task_id="t-rescue",
+    )
+    assert dec.tier == ConfidenceTier.ECHO_CONFIRM
+    assert dec.should_call_llm is False
