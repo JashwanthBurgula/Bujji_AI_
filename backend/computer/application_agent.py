@@ -395,6 +395,26 @@ class ApplicationAgent:
                     composer.Click()
                     composer_focused = True
                     time.sleep(0.1)
+                elif chat_verified and hasattr(wa_ctrl, "BoundingRectangle"):
+                    # WhatsApp WinUI/WebView2 often hides the message composer from UIA EditControl scan.
+                    # Only when chat_verified=True, click the bottom-right composer safe zone inside the chat pane
+                    # and verify focus did NOT stay trapped in the sidebar Search box.
+                    wr = wa_ctrl.BoundingRectangle
+                    if wr:
+                        w_val = wr.width() if callable(getattr(wr, "width", None)) else (wr.right - wr.left)
+                        h_val = wr.height() if callable(getattr(wr, "height", None)) else (wr.bottom - wr.top)
+                        if w_val > 400 and h_val > 300:
+                            cx = int(wr.left + w_val * 0.62)
+                            cy = int(wr.top + h_val * 0.92)
+                            logger.info(
+                                "[WhatsAppAgent] Composer UIA node hidden; clicking verified chat-pane safe zone (%d, %d)",
+                                cx,
+                                cy,
+                            )
+                            windows_agent.click(cx, cy)
+                            time.sleep(0.12)
+                            if not driver.is_search_box_focused():
+                                composer_focused = True
                 if not composer_focused and driver.is_search_box_focused():
                     search_trapped = True
         except Exception as e_verify:

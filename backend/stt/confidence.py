@@ -57,7 +57,12 @@ def _read_float_env(name: str, default: float) -> float:
 
 _DESTRUCTIVE_RE = re.compile(
     r"\b(?:delete|remove|erase|format|wipe|shutdown|shut\s+down|restart|reboot|kill|"
-    r"terminate|send|message|text|whatsapp|call|email|pay|buy|book|transfer|pampu)\b",
+    r"terminate|email|pay|buy|book|transfer)\b",
+    re.IGNORECASE,
+)
+
+_COMMS_RE = re.compile(
+    r"\b(?:send|message|text|whatsapp|call|pampu)\b",
     re.IGNORECASE,
 )
 
@@ -83,8 +88,29 @@ _RESCUE_CONFIRM_CONF = 0.45
 
 
 def is_destructive_action(text: str) -> bool:
-    """True when an utterance triggers an external, irreversible, or destructive action."""
-    return bool(_DESTRUCTIVE_RE.search(text or ""))
+    """True when an utterance triggers an external, irreversible, or destructive action.
+
+    High-impact actions (delete/format/shutdown/pay/email) ALWAYS require confirmation.
+    Comms actions (WhatsApp/message/call) respect BUJJI_CONFIRM_COMMS (default true).
+    """
+    t = text or ""
+    if _DESTRUCTIVE_RE.search(t):
+        return True
+    confirm_comms = os.environ.get("BUJJI_CONFIRM_COMMS", "true").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+    return bool(confirm_comms and _COMMS_RE.search(t))
+
+
+def is_direct_comms_allowed(text: str) -> bool:
+    """True only when operator explicitly sets BUJJI_CONFIRM_COMMS=false for non-destructive comms."""
+    t = text or ""
+    if _DESTRUCTIVE_RE.search(t):
+        return False
+    confirm_comms = os.environ.get("BUJJI_CONFIRM_COMMS", "true").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+    return (not confirm_comms) and bool(_COMMS_RE.search(t))
 
 
 def is_known_safe_command(text: str) -> bool:
@@ -179,7 +205,7 @@ def evaluate_confidence(
             spoken_prompt=prompt,
             reason=f"conf={conf:.2f} < min={low:.2f}",
         )
-    elif safe_known and conf >= _SAFE_KNOWN_DIRECT_CONF:
+    elif (safe_known or is_direct_comms_allowed(clean_text)) and conf >= _SAFE_KNOWN_DIRECT_CONF:
         decision = ConfidenceDecision(
             tier=ConfidenceTier.ACT,
             confidence=conf,
@@ -187,7 +213,11 @@ def evaluate_confidence(
             language=lang,
             should_call_llm=True,
             spoken_prompt=None,
-            reason=f"safe_known conf={conf:.2f} >= {_SAFE_KNOWN_DIRECT_CONF:.2f}",
+            reason=(
+                f"safe_known conf={conf:.2f} >= {_SAFE_KNOWN_DIRECT_CONF:.2f}"
+                if safe_known
+                else f"direct_comms_allowed conf={conf:.2f} >= {_SAFE_KNOWN_DIRECT_CONF:.2f}"
+            ),
         )
     elif conf < high:
         if is_action and (destructive or conf < 0.65):

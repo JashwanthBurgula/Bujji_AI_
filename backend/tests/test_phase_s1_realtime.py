@@ -845,3 +845,48 @@ def test_echo_confirm_saves_pending_and_yes_bujji_executes_command():
     mock_route.assert_called_once_with("Send where are you message to Ravi on WhatsApp")
     fake_llm.generate.assert_not_called()
     assert voice_loop._has_pending_echo() is False
+
+
+def test_whatsapp_verified_chat_clicks_composer_safe_zone_when_uia_hidden():
+    from computer.application_agent import ApplicationAgent
+
+    agent = ApplicationAgent()
+    fake_rect = MagicMock(left=0, top=0, right=1280, bottom=800)
+    fake_rect.width.return_value = 1280
+    fake_rect.height.return_value = 800
+    fake_wa = MagicMock(BoundingRectangle=fake_rect)
+
+    fake_driver = MagicMock()
+    fake_driver._find_whatsapp_window.return_value = fake_wa
+    fake_driver.verify_chat_header.return_value = (True, "verified")
+    fake_driver.find_message_composer.return_value = None  # Hidden WebView2 composer!
+    fake_driver.is_search_box_focused.return_value = False
+
+    with patch.object(agent, "_open_whatsapp_chat", return_value=(True, "Ravi", "")), \
+         patch("calls.desktop_uia_driver.DesktopUiaDriver", return_value=fake_driver), \
+         patch("computer.application_agent.windows_agent") as mock_win, \
+         patch("pyperclip.copy") as mock_copy:
+        mock_win.find_window.return_value = {"hwnd": 1}
+        res = agent.send_whatsapp_message("Ravi", "Hello")
+
+    assert res["success"] is True
+    assert res["status"] == "sent"
+    assert res["verified"] is True
+    mock_win.click.assert_called_once_with(int(1280 * 0.62), int(800 * 0.92))
+    mock_copy.assert_called_once_with("Hello")
+    mock_win.press_key.assert_called_once_with("enter")
+
+
+def test_bujji_confirm_comms_flag_preserves_high_impact_confirmation():
+    # Default safe behavior: WhatsApp send at 0.62 still echo-confirms
+    with patch.dict("os.environ", {"BUJJI_CONFIRM_COMMS": "true"}):
+        d1 = evaluate_confidence(0.62, "Send Hello to Ravi on WhatsApp", is_action=True)
+        assert d1.tier == ConfidenceTier.ECHO_CONFIRM
+
+    # When operator explicitly sets BUJJI_CONFIRM_COMMS=false: WhatsApp acts at 0.62...
+    with patch.dict("os.environ", {"BUJJI_CONFIRM_COMMS": "false"}):
+        d2 = evaluate_confidence(0.62, "Send Hello to Ravi on WhatsApp", is_action=True)
+        assert d2.tier == ConfidenceTier.ACT
+        # ...while high-impact delete/shutdown/pay ALWAYS stays ECHO_CONFIRM!
+        d3 = evaluate_confidence(0.62, "delete old files", is_action=True)
+        assert d3.tier == ConfidenceTier.ECHO_CONFIRM
