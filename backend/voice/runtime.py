@@ -22,6 +22,7 @@ import logging
 import os
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 
@@ -36,7 +37,7 @@ from core.events import (
     TurnStateEvent,
 )
 from llm.hedged_stream import HedgedLLMStreamer, get_hedge_ms, warmup_ollama_async
-from stt.aec import WASAPILoopbackAEC
+from stt.aec import WASAPILoopbackAEC, rms_dbfs
 from stt.streaming import LiveBargeInMonitor, VoskPartialAdapter
 from tts.reply_cache import ReplyAudioCache
 from tts.streamer import StreamingTTSPlayer, play_wav_bytes_interruptible
@@ -47,6 +48,208 @@ from voice.turn_manager import TurnManager
 logger = logging.getLogger("bujji.voice.runtime")
 
 _DEFAULT_VOSK_REL = Path("models") / "vosk-model-small-en-in"
+_BARGE_KEYWORDS = ("stop", "bujji", "wait", "aapu", "cancel")
+_BARGE_KEYWORD_GRAMMAR = '["stop", "bujji", "wait", "aapu", "cancel", "[unk]"]'
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return float(raw.strip())
+    except ValueError:
+        return default
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return int(raw.strip())
+    except ValueError:
+        return default
+
+
+def load_vosk_keyword_checker(model_path: Optional[Path] = None) -> Optional[Callable[[np.ndarray, int], Optional[str]]]:
+    """Build a lightweight restricted-grammar Vosk spotter for barge-in keywords.
+
+    Only invoked when a sustained AEC-cleaned energy burst clears the residual echo margin.
+    Returns matched keyword string or None; returns None factory if Vosk/model unavailable.
+    """
+    path = model_path or resolve_vosk_model_path()
+    if path is None:
+        return None
+    try:
+        import json as _json
+        from vosk import KaldiRecognizer, Model
+
+        model = Model(str(path))
+    except Exception as exc:
+        logger.debug("Vosk barge keyword spotter unavailable: %s", exc)
+        return None
+
+    lock = threading.Lock()
+
+    def _spot(audio_f32: np.ndarray, sample_rate: int = 16000) -> Optional[str]:
+        if audio_f32 is None or len(audio_f32) == 0:
+            return None
+        pcm16 = (np.clip(audio_f32, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
+        with lock:
+            rec = KaldiRecognizer(model, sample_rate, _BARGE_KEYWORD_GRAMMAR)
+            rec.AcceptWaveform(pcm16)
+            data = _json.loads(rec.FinalResult())
+            txt = str(data.get("text", "")).strip().lower()
+        for kw in _BARGE_KEYWORDS:
+            if kw in txt.split():
+                return kw
+        return None
+
+    return _spot
+
+
+class BargeInGate:
+    """Strict echo-safe barge-in gate for laptop speakers.
+
+    Guarantees:
+      1. NEVER fires outside TurnState.SPEAKING or before first_audio is emitted.
+      2. Respects a post-first_audio speaker-onset grace window (default 350 ms).
+      3. Requires `min_consecutive_frames` (default 8 = 320 ms) sustained energy ABOVE
+         `max(rms_threshold_db, ref_rms_db - erle_db + echo_margin_db)`.
+      4. When `require_keyword=True` (laptop speaker default), confirms a barge-in keyword
+         ('stop', 'bujji', 'wait', 'aapu', 'cancel') on the AEC-cleaned burst.
+      5. Logs ERLE + mic/ref/cleaned RMS + streak + keyword decision on candidate frames.
+    """
+
+    def __init__(
+        self,
+        *,
+        turn_manager: TurnManager,
+        aec: Optional[WASAPILoopbackAEC] = None,
+        rms_threshold_db: Optional[float] = None,
+        min_consecutive_frames: Optional[int] = None,
+        grace_ms: Optional[float] = None,
+        echo_margin_db: float = 8.0,
+        require_keyword: Optional[bool] = None,
+        keyword_checker: Optional[Callable[[np.ndarray, int], Optional[str]]] = None,
+        sample_rate: int = 16000,
+    ) -> None:
+        self.turn_manager = turn_manager
+        self.aec = aec
+        self.sample_rate = sample_rate
+        self.rms_threshold_db = _env_float("BARGE_IN_RMS_DB", -22.0) if rms_threshold_db is None else float(rms_threshold_db)
+        self.min_consecutive_frames = (
+            max(1, _env_int("BARGE_IN_MIN_FRAMES", 8))
+            if min_consecutive_frames is None
+            else max(1, int(min_consecutive_frames))
+        )
+        self.grace_ms = _env_float("BUJJI_BARGE_GRACE_MS", 350.0) if grace_ms is None else max(0.0, float(grace_ms))
+        self.echo_margin_db = float(echo_margin_db)
+        self.require_keyword = (
+            _env_bool("BUJJI_BARGE_REQUIRE_KEYWORD", True)
+            if require_keyword is None
+            else bool(require_keyword)
+        )
+        self._keyword_checker = keyword_checker
+        self._first_audio_mono: Optional[float] = None
+        self._streak = 0
+        self._burst: deque[np.ndarray] = deque(maxlen=max(16, self.min_consecutive_frames * 3))
+        self._lock = threading.Lock()
+        self.last_keyword: Optional[str] = None
+
+    def reset_turn(self) -> None:
+        with self._lock:
+            self._first_audio_mono = None
+            self._streak = 0
+            self._burst.clear()
+            self.last_keyword = None
+
+    def mark_first_audio(self, ts_mono: Optional[float] = None) -> None:
+        with self._lock:
+            self._first_audio_mono = time.perf_counter() if ts_mono is None else float(ts_mono)
+            self._streak = 0
+            self._burst.clear()
+
+    def evaluate_frame(self, cleaned_frame: np.ndarray) -> bool:
+        """Return True ONLY when all safety, echo-margin, duration, and keyword gates pass."""
+        state = self.turn_manager.state
+        with self._lock:
+            first_mono = self._first_audio_mono
+
+        after_fa = first_mono is not None
+        if state != TurnState.SPEAKING or not after_fa:
+            with self._lock:
+                self._streak = 0
+                self._burst.clear()
+            return False
+
+        elapsed_ms = (time.perf_counter() - first_mono) * 1000.0
+        if elapsed_ms < self.grace_ms:
+            with self._lock:
+                self._streak = 0
+                self._burst.clear()
+            return False
+
+        cleaned_db = self.aec.last_cleaned_rms_db if self.aec is not None else rms_dbfs(cleaned_frame)
+        mic_db = self.aec.last_mic_rms_db if self.aec is not None else cleaned_db
+        ref_db = self.aec.last_ref_rms_db if self.aec is not None else -120.0
+        erle_db = self.aec.last_erle_db if self.aec is not None else 0.0
+
+        echo_floor_db = (ref_db - erle_db + self.echo_margin_db) if ref_db > -60.0 else -120.0
+        effective_thresh_db = max(self.rms_threshold_db, echo_floor_db)
+
+        if cleaned_db < effective_thresh_db:
+            with self._lock:
+                if self._streak >= 3:
+                    logger.info(
+                        "barge_decision state=%s after_first_audio=%s erle_db=%.1f mic_db=%.1f "
+                        "cleaned_db=%.1f ref_db=%.1f streak=%d keyword=none triggered=False",
+                        state.value, after_fa, erle_db, mic_db, cleaned_db, ref_db, self._streak,
+                    )
+                self._streak = 0
+                self._burst.clear()
+            return False
+
+        with self._lock:
+            self._streak += 1
+            self._burst.append(np.asarray(cleaned_frame, dtype=np.float32).reshape(-1))
+            streak = self._streak
+            if streak < self.min_consecutive_frames:
+                return False
+            burst_audio = np.concatenate(list(self._burst)) if self._burst else np.zeros(0, dtype=np.float32)
+
+        kw_result = "skipped"
+        triggered = True
+        if self.require_keyword:
+            if self._keyword_checker is not None:
+                matched = self._keyword_checker(burst_audio, self.sample_rate)
+                kw_result = matched or "no_match"
+                triggered = matched is not None
+                self.last_keyword = matched
+            else:
+                # Safe fallback when keyword spotter unavailable: require +10 dB over echo gate
+                strong_thresh = effective_thresh_db + 10.0
+                kw_result = "unavailable_strict_db"
+                triggered = cleaned_db >= strong_thresh
+
+        logger.info(
+            "barge_decision state=%s after_first_audio=%s erle_db=%.1f mic_db=%.1f "
+            "cleaned_db=%.1f ref_db=%.1f streak=%d keyword=%s triggered=%s",
+            state.value, after_fa, erle_db, mic_db, cleaned_db, ref_db, streak, kw_result, triggered,
+        )
+        if not triggered:
+            with self._lock:
+                self._streak = 0
+                self._burst.clear()
+        return triggered
 
 
 def s1_streaming_enabled() -> bool:
@@ -153,8 +356,11 @@ class RealtimeVoiceRuntime:
         hedge_delay_ms: Optional[float] = None,
         silence_timeout_s: float = 60.0,
         cache_engine_name: str = "edge",
-        barge_in_rms_db: float = -30.0,
-        barge_in_min_frames: int = 3,
+        barge_in_rms_db: Optional[float] = None,
+        barge_in_min_frames: Optional[int] = None,
+        barge_grace_ms: Optional[float] = None,
+        barge_require_keyword: Optional[bool] = None,
+        keyword_checker: Optional[Callable[[np.ndarray, int], Optional[str]]] = None,
         stream_factory: Optional[Callable] = None,
     ) -> None:
         self.event_bus = event_bus or EventBus()
@@ -165,6 +371,7 @@ class RealtimeVoiceRuntime:
         self._hedge_delay_ms = get_hedge_ms() if hedge_delay_ms is None else float(hedge_delay_ms)
         self._cache_engine_name = cache_engine_name
         self._killed = threading.Event()
+        self._in_stream_chat = False
 
         db_override = os.environ.get("TURN_METRICS_DB_PATH", "").strip() or None
         self.metrics_store = metrics_store or TurnMetricsStore(db_path=db_override)
@@ -210,6 +417,15 @@ class RealtimeVoiceRuntime:
         def _on_first_audio(tid: int, ms: float) -> None:
             if not self.turn_manager.is_turn_active(tid):
                 return
+            if self.turn_manager.state != TurnState.SPEAKING and self.turn_manager.session_active:
+                try:
+                    self.turn_manager.transition(TurnState.SPEAKING, reason="first_audio_sent")
+                except Exception:
+                    pass
+            self.barge_in_gate.mark_first_audio()
+            if self._in_stream_chat:
+                self.aec.start()
+                self.barge_in_monitor.start()
             self.turn_manager.record_stage_latency("first_audio_ms", ms)
             self.event_bus.publish(
                 "tts.first_audio",
@@ -221,6 +437,16 @@ class RealtimeVoiceRuntime:
                     engine=self._cache_engine_name,
                 ),
             )
+
+        self.barge_in_gate = BargeInGate(
+            turn_manager=self.turn_manager,
+            aec=self.aec,
+            rms_threshold_db=barge_in_rms_db,
+            min_consecutive_frames=barge_in_min_frames,
+            grace_ms=barge_grace_ms,
+            require_keyword=barge_require_keyword,
+            keyword_checker=keyword_checker,
+        )
 
         self.tts_streamer = StreamingTTSPlayer(
             synthesize_fn=synthesize_fn,
@@ -239,14 +465,18 @@ class RealtimeVoiceRuntime:
         def _barge_in_cb(_ts_mono: float) -> None:
             if self._killed.is_set():
                 return
-            if self.turn_manager.state in (TurnState.SPEAKING, TurnState.THINKING, TurnState.ACTING):
-                self.turn_manager.handle_barge_in(reason="aec_user_speech")
+            # Strict invariant: NEVER barge in outside SPEAKING or before first_audio
+            if self.turn_manager.state != TurnState.SPEAKING:
+                return
+            self.turn_manager.handle_barge_in(reason="aec_user_speech")
 
         self.barge_in_monitor = LiveBargeInMonitor(
             on_barge_in=_barge_in_cb,
-            rms_threshold_db=barge_in_rms_db,
-            min_consecutive_frames=barge_in_min_frames,
+            rms_threshold_db=self.barge_in_gate.rms_threshold_db,
+            min_consecutive_frames=self.barge_in_gate.min_consecutive_frames,
             stream_factory=stream_factory,
+            frame_processor=self.aec.process_mic_frame,
+            on_frame=self.barge_in_gate.evaluate_frame,
         )
 
         self.event_bus.subscribe("system.kill", self._handle_kill_event)
@@ -405,7 +635,8 @@ class RealtimeVoiceRuntime:
                 collected.append(tok)
                 yield tok
 
-        self.barge_in_monitor.start()
+        self.barge_in_gate.reset_turn()
+        self._in_stream_chat = True
         try:
             self.tts_streamer.stream_tokens(
                 _tee_tokens(),
@@ -433,7 +664,10 @@ class RealtimeVoiceRuntime:
                     break
                 time.sleep(0.01)
         finally:
+            self._in_stream_chat = False
             self.barge_in_monitor.stop()
+            self.aec.stop()
+            self.barge_in_gate.reset_turn()
 
         return "".join(collected).strip(), streamer.last_winner, streamer.last_first_token_ms
 
@@ -473,12 +707,17 @@ def run_s1_continuous_session(
     """Drop-in S1 continuous session runner used when BUJJI_S1_STREAMING=true."""
     partial_adapter = None
     vosk_dir = resolve_vosk_model_path()
-    if vosk_dir is not None:
+    # Keep Vosk partials OFF by default until wired into SilenceBasedRecorder (avoids idle RAM/CPU contention)
+    if _env_bool("BUJJI_S1_PARTIALS", False) and vosk_dir is not None:
         try:
             partial_adapter = VoskPartialAdapter(str(vosk_dir), sample_rate=16000)
             logger.info("S1 Vosk EN partials loaded from %s", vosk_dir)
         except Exception as exc:
             logger.info("S1 Vosk partials unavailable (%s); continuing without partials.", exc)
+
+    keyword_checker = None
+    if _env_bool("BUJJI_BARGE_REQUIRE_KEYWORD", True) and vosk_dir is not None:
+        keyword_checker = load_vosk_keyword_checker(vosk_dir)
 
     active_en_engine = os.environ.get("BUJJI_TTS_EN", "edge").strip().lower() or "edge"
     if os.environ.get("BUJJI_MOTHER_VOICE_ENABLED", "0").strip().lower() in {"1", "true", "yes", "on"}:
@@ -498,11 +737,10 @@ def run_s1_continuous_session(
         partial_adapter=partial_adapter,
         silence_timeout_s=float(os.environ.get("CONTINUOUS_SILENCE_TIMEOUT_S", "60")),
         cache_engine_name=active_en_engine,
-        barge_in_rms_db=float(os.environ.get("BARGE_IN_RMS_DB", "-30.0")),
-        barge_in_min_frames=int(os.environ.get("BARGE_IN_MIN_FRAMES", "3")),
+        keyword_checker=keyword_checker,
     )
     tm = runtime.turn_manager
-    runtime.aec.start()
+    # NOTE: Do NOT start runtime.aec here — loopback starts ONLY when SPEAKING begins (saves CPU & stops discontinuities).
 
     start_state = TurnState.SPEAKING if greeting_bytes is not None else TurnState.LISTENING
     token = tm.open_session(reason="s1_wake_word", start_state=start_state)

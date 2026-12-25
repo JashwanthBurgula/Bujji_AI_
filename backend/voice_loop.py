@@ -372,19 +372,30 @@ def _deliver_reply(
     tts_streamer=None,
     endpoint_monotonic: Optional[float] = None,
     cancel_event: Optional[threading.Event] = None,
+    s1_runtime=None,
 ) -> None:
     """Synthesize and play a reply, streaming sentence-by-sentence when tts_streamer is active."""
     t_tts = time.perf_counter()
     if tts_streamer is not None and turn_manager is not None:
         from stt.streaming import LiveBargeInMonitor
         from voice.contracts import TurnState
+        from voice.runtime import BargeInGate
 
-        barge_rms = float(os.environ.get("BARGE_IN_RMS_DB", "-30.0"))
-        barge_frames = int(os.environ.get("BARGE_IN_MIN_FRAMES", "3"))
         barge_fired = threading.Event()
+        shared_aec = getattr(s1_runtime, "aec", None) if s1_runtime is not None else None
+        shared_kw = (
+            getattr(getattr(s1_runtime, "barge_in_gate", None), "_keyword_checker", None)
+            if s1_runtime is not None
+            else None
+        )
+        barge_gate = BargeInGate(
+            turn_manager=turn_manager,
+            aec=shared_aec,
+            keyword_checker=shared_kw,
+        )
 
         def _on_barge(detected_mono: float) -> None:
-            if barge_fired.is_set():
+            if barge_fired.is_set() or turn_manager.state != TurnState.SPEAKING:
                 return
             barge_fired.set()
             if cancel_event is not None:
@@ -397,26 +408,44 @@ def _deliver_reply(
                 ev.from_state.value,
             )
 
-        if turn_manager.state != TurnState.SPEAKING and turn_manager.session_active:
-            try:
-                turn_manager.transition(TurnState.SPEAKING, reason="tts_streaming")
-            except Exception:
-                pass
+        # Wait until TTS actually starts playing before marking first_audio / arming barge-in
+        orig_on_fa = getattr(tts_streamer, "_on_first_audio", None)
+
+        def _wrapped_on_fa(tid: int, ms: float) -> None:
+            if turn_manager.state != TurnState.SPEAKING and turn_manager.session_active:
+                try:
+                    turn_manager.transition(TurnState.SPEAKING, reason="tts_streaming")
+                except Exception:
+                    pass
+            barge_gate.mark_first_audio()
+            if shared_aec is not None:
+                shared_aec.start()
+            if callable(orig_on_fa):
+                orig_on_fa(tid, ms)
 
         monitor = LiveBargeInMonitor(
             on_barge_in=_on_barge,
-            rms_threshold_db=barge_rms,
-            min_consecutive_frames=barge_frames,
+            rms_threshold_db=barge_gate.rms_threshold_db,
+            min_consecutive_frames=barge_gate.min_consecutive_frames,
+            frame_processor=(shared_aec.process_mic_frame if shared_aec is not None else None),
+            on_frame=barge_gate.evaluate_frame,
         )
-        with monitor:
-            completed, first_audio_ms = tts_streamer.speak_reply_streaming(
-                reply,
-                turn_id=turn_manager.active_turn_id,
-                task_id=turn_manager.active_task_id,
-                language=lang,
-                endpoint_monotonic=endpoint_monotonic,
-                cancel_event=cancel_event,
-            )
+        tts_streamer._on_first_audio = _wrapped_on_fa
+        try:
+            with monitor:
+                completed, first_audio_ms = tts_streamer.speak_reply_streaming(
+                    reply,
+                    turn_id=turn_manager.active_turn_id,
+                    task_id=turn_manager.active_task_id,
+                    language=lang,
+                    endpoint_monotonic=endpoint_monotonic,
+                    cancel_event=cancel_event,
+                )
+        finally:
+            tts_streamer._on_first_audio = orig_on_fa
+            if shared_aec is not None:
+                shared_aec.stop()
+            barge_gate.reset_turn()
         if first_audio_ms is not None and not barge_fired.is_set():
             turn_manager.record_stage_latency("first_audio_ms", first_audio_ms)
         if timings is not None:
@@ -562,6 +591,7 @@ def _run_turn(
             tts_streamer=tts_streamer,
             endpoint_monotonic=endpoint_monotonic,
             cancel_event=cancel_event,
+            s1_runtime=s1_runtime,
         )
         return True
 
@@ -911,6 +941,7 @@ def _run_turn(
                 tts_streamer=tts_streamer,
                 endpoint_monotonic=endpoint_monotonic,
                 cancel_event=cancel_event,
+                s1_runtime=s1_runtime,
             )
         except Exception as tts_err:
             logger.error("Turn %d: TTS generation or playback failed: %s", turn, tts_err)
