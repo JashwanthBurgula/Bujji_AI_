@@ -98,16 +98,25 @@ def generate_contact_search_variants(name: str) -> list[str]:
             if cap not in variants and v not in variants:
                 variants.append(cap)
 
-    if "h" in low and "y" not in low:
-        rep = raw.replace("h", "y")
-        if rep not in variants:
-            variants.append(rep)
-    if "y" in low and "h" not in low:
-        rep = raw.replace("y", "h")
-        if rep not in variants:
-            variants.append(rep)
+    # Safe fallback variants: distinctive tokens & short prefixes so WhatsApp's own
+    # search finds phonetically drifted names (e.g. 'Nalikutlaude hero' -> 'Nallikutlodu Hero').
+    # NEVER apply global char replacements like 'h' -> 'y' (which turned 'hero' into 'yero'!).
+    raw_words = [w for w in re.findall(r"[A-Za-z0-9]+", raw) if len(w) >= 3]
+    stop_words = {"the", "and", "for", "with", "msg", "message", "whatsapp", "bhai", "sir"}
+    distinct_words = [w for w in raw_words if w.lower() not in stop_words]
+    for w in distinct_words:
+        if len(w) >= 4 and w not in variants:
+            variants.append(w)
+    if distinct_words:
+        first = distinct_words[0]
+        for pref_len in (5, 4):
+            if len(first) > pref_len:
+                pref = first[:pref_len]
+                if pref not in variants:
+                    variants.append(pref)
 
-    return variants
+    # Cap total search attempts so lookup stays fast and responsive
+    return variants[:6]
 
 
 def _ensure_desktop_attached():
@@ -471,17 +480,31 @@ class DesktopUiaDriver(CallDriver):
 
         return header_has_call_btn and header_matches_contact
 
-    def _find_search_result_element(self, win: Any, clean_search: str) -> Optional[Any]:
+    def _find_search_result_element(
+        self,
+        win: Any,
+        clean_search: str,
+        *,
+        original_target: Optional[str] = None,
+    ) -> Optional[Any]:
         """
-        Finds any control in the sidebar search results matching clean_search.
+        Finds the best fuzzy-matching contact card in the WhatsApp sidebar search results.
+        Scores all visible sidebar candidates against `original_target` (or `clean_search`)
+        using RapidFuzz so phonetically drifted ASR names (e.g. 'Nalikutlaude hero')
+        still locate the real saved contact ('Nallikutlodu Hero').
         """
         if not win or not win.Exists(0, 0):
             return None
         try:
             import uiautomation as auto
+            from rapidfuzz import fuzz
+
             win_rect = win.BoundingRectangle
-            search_lower = clean_search.lower()
-            words = [w for w in re.findall(r"\w+", search_lower) if len(w) >= 2]
+            target = (original_target or clean_search).strip().lower()
+            query_lower = clean_search.strip().lower()
+            q_words = [w for w in re.findall(r"\w+", query_lower) if len(w) >= 2]
+            best_elem = None
+            best_score = 0.0
             for c in _walk_controls(win):
                 try:
                     if c.ControlType == auto.ControlType.EditControl:
@@ -494,12 +517,33 @@ class DesktopUiaDriver(CallDriver):
                     # Must be in sidebar region and below search box
                     if rel_left > 520 or rel_top < 210 or rel_top > 800:
                         continue
-                    name = (c.Name or "").strip().lower()
-                    if words and any(w in name for w in words):
-                        self._maybe_learn_phone_from_element(clean_search, c.Name)
-                        return c
+                    raw_name = (c.Name or "").strip()
+                    if not raw_name or len(raw_name) > 120:
+                        continue
+                    name = raw_name.lower()
+                    # Reject generic WhatsApp section headers
+                    if name in {"chats", "contacts", "messages", "search", "archived", "unread"}:
+                        continue
+                    score_target = float(fuzz.token_set_ratio(target, name))
+                    score_partial = float(fuzz.partial_ratio(target, name))
+                    score = max(score_target, score_partial)
+                    # Accept either a strong fuzzy match against original target (>= 68)
+                    # or a literal token hit from the current search variant (>= 55 against target)
+                    token_hit = bool(q_words and any(w in name for w in q_words))
+                    if (score >= 68.0 or (token_hit and score >= 55.0)) and score > best_score:
+                        best_score = score
+                        best_elem = c
                 except Exception:
                     pass
+            if best_elem is not None:
+                logger.info(
+                    "[DesktopUiaDriver] Best fuzzy sidebar match %r (score=%.1f) for target=%r",
+                    getattr(best_elem, "Name", ""),
+                    best_score,
+                    original_target or clean_search,
+                )
+                self._maybe_learn_phone_from_element(original_target or clean_search, getattr(best_elem, "Name", ""))
+                return best_elem
         except Exception:
             pass
         return None
@@ -624,17 +668,26 @@ class DesktopUiaDriver(CallDriver):
                 windows_agent.paste_text(cand)
                 logger.info("[DesktopUiaDriver] Injected candidate %r into WhatsApp search", cand)
 
-                # Step 4: Poll UIA sidebar for matching contact result element
-                poll_end = time.time() + 0.8
+                # Step 4: Poll UIA sidebar for best fuzzy-matching contact result element
+                poll_end = time.time() + 0.9
                 while time.time() < poll_end:
-                    res_elem = self._find_search_result_element(win, cand)
+                    res_elem = self._find_search_result_element(
+                        win,
+                        cand,
+                        original_target=clean_search,
+                    )
                     if res_elem is not None:
                         break
                     time.sleep(0.12)
 
                 if res_elem is not None:
                     try:
-                        logger.info("[DesktopUiaDriver] Clicking matched UIA search result %r for candidate %r", getattr(res_elem, "Name", ""), cand)
+                        matched_name = getattr(res_elem, "Name", "")
+                        logger.info(
+                            "[DesktopUiaDriver] Clicking matched UIA search result %r for candidate %r",
+                            matched_name,
+                            cand,
+                        )
                         res_elem.Click()
                         time.sleep(0.25)
                         break

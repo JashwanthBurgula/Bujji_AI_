@@ -29,6 +29,7 @@ from __future__ import annotations
 # env_setup MUST be the first import
 import sys
 import pathlib
+import re
 _here = pathlib.Path(__file__).resolve().parent
 if str(_here) in sys.path:
     sys.path.remove(str(_here))
@@ -845,7 +846,8 @@ def _run_turn(
                 print(f'  [Tool: {tool_name}] {tool_result}')
             _compound_llm_reply, _compound_llm_s = f_tail.result()
     if tool_result is None:
-        route = tool_router.route(text)
+        _route_text = re.sub(r"\s+\b(?:and|then|please)\s*$", "", text.strip(), flags=re.IGNORECASE).strip()
+        route = tool_router.route(_route_text or text)
         if route:
             tool_name, tool_result = route
             print(f'  [Tool: {tool_name}] {tool_result}')

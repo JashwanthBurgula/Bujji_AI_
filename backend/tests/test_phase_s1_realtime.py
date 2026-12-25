@@ -759,3 +759,23 @@ def test_orb_bridge_skips_auto_launch_in_test_mode():
          patch("orb_bridge.subprocess.Popen") as mock_popen:
         bridge._maybe_launch_electron_orb()
     mock_popen.assert_not_called()
+
+
+def test_whatsapp_search_variants_never_corrupt_hero_to_yero():
+    from calls.desktop_uia_driver import generate_contact_search_variants
+
+    variants = generate_contact_search_variants("Nalikutlaude hero")
+    assert variants[0] == "Nalikutlaude hero"
+    assert all("yero" not in v.lower() for v in variants), f"Corrupted variant found: {variants}"
+    assert "Nalikutlaude" in variants
+    assert "hero" in variants
+    assert any(v.lower() in ("nalik", "nali") for v in variants)
+    assert len(variants) <= 6
+
+
+def test_whatsapp_search_variants_keeps_mamahia_mamaya_cultural_aliases():
+    from calls.desktop_uia_driver import generate_contact_search_variants
+
+    variants = generate_contact_search_variants("mamahia")
+    assert "Mamaya" in variants
+    assert "Mama" in variants
