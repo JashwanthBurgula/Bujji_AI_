@@ -349,3 +349,115 @@ def test_gemini_stream_generate_yields_deltas():
     gem = GeminiLLM(model="gemini-3.5-flash-lite", api_key="test-placeholder", client=fake_client)
     out = list(gem.stream_generate("hi"))
     assert out == ["Two ", "sentences."]
+
+
+# ---------------------------------------------------------------------------
+# 6. S1.1 Echo-Safe Barge-In Gate, Grace Window, Keyword & Loopback Buffer
+# ---------------------------------------------------------------------------
+
+
+def test_barge_in_gate_blocks_thinking_acting_and_pre_first_audio(tmp_path: Path):
+    from voice.runtime import BargeInGate
+    from voice.turn_manager import TurnManager
+
+    store = TurnMetricsStore(db_path=tmp_path / "gate.db")
+    tm = TurnManager(metrics_store=store)
+    gate = BargeInGate(
+        turn_manager=tm,
+        rms_threshold_db=-22.0,
+        min_consecutive_frames=4,
+        grace_ms=350.0,
+        require_keyword=False,
+    )
+    loud = np.full(640, 0.5, dtype=np.float32)
+
+    tm.open_session(reason="test", start_state=TurnState.LISTENING)
+    tm.transition(TurnState.THINKING, reason="utt")
+    # Never fires in THINKING
+    for _ in range(10):
+        assert gate.evaluate_frame(loud) is False
+
+    tm.transition(TurnState.ACTING, reason="tool")
+    # Never fires in ACTING
+    for _ in range(10):
+        assert gate.evaluate_frame(loud) is False
+
+    # Never fires in SPEAKING before mark_first_audio()
+    tm.transition(TurnState.SPEAKING, reason="tts")
+    for _ in range(10):
+        assert gate.evaluate_frame(loud) is False
+
+    # Inside 350ms grace window after mark_first_audio() -> still blocked
+    gate.mark_first_audio(time.perf_counter())
+    for _ in range(10):
+        assert gate.evaluate_frame(loud) is False
+
+
+def test_barge_in_gate_rejects_echo_and_accepts_stop_keyword(tmp_path: Path, caplog):
+    from voice.runtime import BargeInGate
+    from voice.turn_manager import TurnManager
+
+    store = TurnMetricsStore(db_path=tmp_path / "gate2.db")
+    tm = TurnManager(metrics_store=store)
+    aec = WASAPILoopbackAEC(enabled=True)
+    # Simulate loud speaker playback & good echo cancellation
+    aec.last_ref_rms_db = -10.0
+    aec.last_mic_rms_db = -12.0
+    aec.last_cleaned_rms_db = -28.0
+    aec._backend.last_erle_db = 16.0  # type: ignore[attr-defined]
+
+    kw_fn = MagicMock(return_value="stop")
+    gate = BargeInGate(
+        turn_manager=tm,
+        aec=aec,
+        rms_threshold_db=-22.0,
+        min_consecutive_frames=4,
+        grace_ms=0.0,
+        require_keyword=True,
+        keyword_checker=kw_fn,
+    )
+    tm.open_session(reason="test", start_state=TurnState.SPEAKING)
+    gate.mark_first_audio(time.perf_counter() - 1.0)
+    frame = np.full(640, 0.25, dtype=np.float32)
+
+    # Echo-only residual (-28 dB < -22 dB) must NEVER trigger
+    for _ in range(8):
+        assert gate.evaluate_frame(frame) is False
+    kw_fn.assert_not_called()
+
+    # Non-keyword hum loud above residual echo must NOT trigger when require_keyword=True
+    aec.last_cleaned_rms_db = -10.0
+    kw_fn.return_value = None
+    with caplog.at_level("INFO", logger="bujji.voice.runtime"):
+        results = [gate.evaluate_frame(frame) for _ in range(4)]
+    assert results == [False, False, False, False]
+    assert any("barge_decision" in r.getMessage() and "triggered=False" in r.getMessage() for r in caplog.records)
+
+    # Sustained user "stop" above residual echo triggers cleanly with ERLE telemetry
+    kw_fn.return_value = "stop"
+    with caplog.at_level("INFO", logger="bujji.voice.runtime"):
+        results = [gate.evaluate_frame(frame) for _ in range(4)]
+    assert results == [False, False, False, True]
+    assert any("barge_decision" in r.getMessage() and "keyword=stop" in r.getMessage() and "triggered=True" in r.getMessage() for r in caplog.records)
+
+
+def test_wasapi_loopback_buffer_sizing_and_slice_fifo():
+    aec = WASAPILoopbackAEC(enabled=True)
+    # 160ms buffer at 16kHz avoids WASAPI discontinuity floods
+    assert aec.chunk_samples == 2560
+    big_block = np.arange(2560, dtype=np.float32)
+    aec.push_reference(big_block)
+    first = aec._get_latest_reference(640)
+    second = aec._get_latest_reference(640)
+    assert np.allclose(first, np.arange(0, 640, dtype=np.float32))
+    assert np.allclose(second, np.arange(640, 1280, dtype=np.float32))
+    assert aec.is_active is False
+
+
+def test_barge_keyword_default_true_and_partials_default_false():
+    from voice.runtime import _env_bool
+
+    with patch.dict("os.environ", {}, clear=True):
+        assert _env_bool("BUJJI_BARGE_REQUIRE_KEYWORD", True) is True
+        assert _env_bool("BUJJI_S1_PARTIALS", False) is False
+        assert s1_streaming_enabled() is False
