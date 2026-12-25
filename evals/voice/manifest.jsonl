@@ -1,0 +1,100 @@
+{"id": "en_001", "lang": "en", "category": "time", "prompt_text": "What time is it?", "expected_transcript": "what time is it", "expected_intent": "time", "expected_target": ""}
+{"id": "en_002", "lang": "en", "category": "time", "prompt_text": "Tell me the current time", "expected_transcript": "tell me the current time", "expected_intent": "time", "expected_target": ""}
+{"id": "en_003", "lang": "en", "category": "time", "prompt_text": "What is today's date?", "expected_transcript": "what is today's date", "expected_intent": "date", "expected_target": ""}
+{"id": "en_004", "lang": "en", "category": "app", "prompt_text": "Open YouTube", "expected_transcript": "open youtube", "expected_intent": "open_app", "expected_target": "youtube"}
+{"id": "en_005", "lang": "en", "category": "app", "prompt_text": "Open Chrome", "expected_transcript": "open chrome", "expected_intent": "open_app", "expected_target": "chrome"}
+{"id": "en_006", "lang": "en", "category": "app", "prompt_text": "Open WhatsApp", "expected_transcript": "open whatsapp", "expected_intent": "open_app", "expected_target": "whatsapp"}
+{"id": "en_007", "lang": "en", "category": "app", "prompt_text": "Open VS Code", "expected_transcript": "open vs code", "expected_intent": "open_app", "expected_target": "vs code"}
+{"id": "en_008", "lang": "en", "category": "app", "prompt_text": "Open Notepad", "expected_transcript": "open notepad", "expected_intent": "open_app", "expected_target": "notepad"}
+{"id": "en_009", "lang": "en", "category": "app", "prompt_text": "Open Spotify", "expected_transcript": "open spotify", "expected_intent": "open_app", "expected_target": "spotify"}
+{"id": "en_010", "lang": "en", "category": "app", "prompt_text": "Open Calculator", "expected_transcript": "open calculator", "expected_intent": "open_app", "expected_target": "calculator"}
+{"id": "en_011", "lang": "en", "category": "app", "prompt_text": "Open GitHub", "expected_transcript": "open github", "expected_intent": "open_app", "expected_target": "github"}
+{"id": "en_012", "lang": "en", "category": "app", "prompt_text": "Close Notepad", "expected_transcript": "close notepad", "expected_intent": "close_app", "expected_target": "notepad"}
+{"id": "en_013", "lang": "en", "category": "app", "prompt_text": "Close Chrome", "expected_transcript": "close chrome", "expected_intent": "close_app", "expected_target": "chrome"}
+{"id": "en_014", "lang": "en", "category": "media", "prompt_text": "Volume up", "expected_transcript": "volume up", "expected_intent": "volume", "expected_target": "up"}
+{"id": "en_015", "lang": "en", "category": "media", "prompt_text": "Volume down", "expected_transcript": "volume down", "expected_intent": "volume", "expected_target": "down"}
+{"id": "en_016", "lang": "en", "category": "media", "prompt_text": "Set volume to 50", "expected_transcript": "set volume to 50", "expected_intent": "volume", "expected_target": "50"}
+{"id": "en_017", "lang": "en", "category": "media", "prompt_text": "Mute audio", "expected_transcript": "mute audio", "expected_intent": "volume", "expected_target": "mute"}
+{"id": "en_018", "lang": "en", "category": "media", "prompt_text": "Unmute", "expected_transcript": "unmute", "expected_intent": "volume", "expected_target": "unmute"}
+{"id": "en_019", "lang": "en", "category": "media", "prompt_text": "Pause music", "expected_transcript": "pause music", "expected_intent": "media", "expected_target": "pause"}
+{"id": "en_020", "lang": "en", "category": "media", "prompt_text": "Resume playback", "expected_transcript": "resume playback", "expected_intent": "media", "expected_target": "resume"}
+{"id": "en_021", "lang": "en", "category": "system", "prompt_text": "Check battery level", "expected_transcript": "check battery level", "expected_intent": "system_info", "expected_target": "battery"}
+{"id": "en_022", "lang": "en", "category": "system", "prompt_text": "Take a screenshot", "expected_transcript": "take a screenshot", "expected_intent": "screenshot", "expected_target": ""}
+{"id": "en_023", "lang": "en", "category": "system", "prompt_text": "Brightness up", "expected_transcript": "brightness up", "expected_intent": "brightness", "expected_target": "up"}
+{"id": "en_024", "lang": "en", "category": "system", "prompt_text": "Brightness down", "expected_transcript": "brightness down", "expected_intent": "brightness", "expected_target": "down"}
+{"id": "en_025", "lang": "en", "category": "chat", "prompt_text": "Tell me a joke", "expected_transcript": "tell me a joke", "expected_intent": "chat", "expected_target": "joke"}
+{"id": "en_026", "lang": "en", "category": "chat", "prompt_text": "Tell me five facts about Hyderabad", "expected_transcript": "tell me five facts about hyderabad", "expected_intent": "chat", "expected_target": "hyderabad"}
+{"id": "en_027", "lang": "en", "category": "project", "prompt_text": "Open ByteSentinel project", "expected_transcript": "open bytesentinel project", "expected_intent": "open_project", "expected_target": "bytesentinel"}
+{"id": "en_028", "lang": "en", "category": "project", "prompt_text": "Search about AiVideozz", "expected_transcript": "search about aivideozz", "expected_intent": "search", "expected_target": "aivideozz"}
+{"id": "en_029", "lang": "en", "category": "project", "prompt_text": "Open Antigravity", "expected_transcript": "open antigravity", "expected_intent": "open_app", "expected_target": "antigravity"}
+{"id": "en_030", "lang": "en", "category": "project", "prompt_text": "Open Claude AI", "expected_transcript": "open claude ai", "expected_intent": "open_app", "expected_target": "claude"}
+{"id": "en_031", "lang": "en", "category": "project", "prompt_text": "Open ChatGPT", "expected_transcript": "open chatgpt", "expected_intent": "open_app", "expected_target": "chatgpt"}
+{"id": "en_032", "lang": "en", "category": "project", "prompt_text": "Open Perplexity", "expected_transcript": "open perplexity", "expected_intent": "open_app", "expected_target": "perplexity"}
+{"id": "en_033", "lang": "en", "category": "control", "prompt_text": "Stop", "expected_transcript": "stop", "expected_intent": "stop", "expected_target": ""}
+{"id": "en_034", "lang": "en", "category": "control", "prompt_text": "Cancel that", "expected_transcript": "cancel that", "expected_intent": "stop", "expected_target": ""}
+{"id": "en_035", "lang": "en", "category": "control", "prompt_text": "Bye Bujji", "expected_transcript": "bye bujji", "expected_intent": "close_session", "expected_target": ""}
+{"id": "en_036", "lang": "en", "category": "control", "prompt_text": "Stop listening", "expected_transcript": "stop listening", "expected_intent": "close_session", "expected_target": ""}
+{"id": "en_037", "lang": "en", "category": "contact", "prompt_text": "Call Ravi on WhatsApp", "expected_transcript": "call ravi on whatsapp", "expected_intent": "whatsapp_call", "expected_target": "ravi"}
+{"id": "en_038", "lang": "en", "category": "contact", "prompt_text": "Message Karthik on WhatsApp", "expected_transcript": "message karthik on whatsapp", "expected_intent": "whatsapp_message", "expected_target": "karthik"}
+{"id": "en_039", "lang": "en", "category": "reminder", "prompt_text": "Set a timer for 5 minutes", "expected_transcript": "set a timer for 5 minutes", "expected_intent": "timer", "expected_target": "5 minutes"}
+{"id": "en_040", "lang": "en", "category": "search", "prompt_text": "Search Hyderabad weather today", "expected_transcript": "search hyderabad weather today", "expected_intent": "search", "expected_target": "hyderabad weather today"}
+{"id": "te_001", "lang": "te", "category": "time", "prompt_text": "Ippudu time entha?", "expected_transcript": "ippudu time entha", "expected_intent": "time", "expected_target": ""}
+{"id": "te_002", "lang": "te", "category": "time", "prompt_text": "Ippudu samayam entha?", "expected_transcript": "ippudu samayam entha", "expected_intent": "time", "expected_target": ""}
+{"id": "te_003", "lang": "te", "category": "time", "prompt_text": "Ee roju date enti?", "expected_transcript": "ee roju date enti", "expected_intent": "date", "expected_target": ""}
+{"id": "te_004", "lang": "te", "category": "control", "prompt_text": "Aapu", "expected_transcript": "aapu", "expected_intent": "stop", "expected_target": ""}
+{"id": "te_005", "lang": "te", "category": "control", "prompt_text": "Vaddu aapu", "expected_transcript": "vaddu aapu", "expected_intent": "stop", "expected_target": ""}
+{"id": "te_006", "lang": "te", "category": "control", "prompt_text": "Aagandi", "expected_transcript": "aagandi", "expected_intent": "stop", "expected_target": ""}
+{"id": "te_007", "lang": "te", "category": "control", "prompt_text": "Bye Bujji vellostha", "expected_transcript": "bye bujji vellostha", "expected_intent": "close_session", "expected_target": ""}
+{"id": "te_008", "lang": "te", "category": "chat", "prompt_text": "Oka joke cheppu", "expected_transcript": "oka joke cheppu", "expected_intent": "chat", "expected_target": "joke"}
+{"id": "te_009", "lang": "te", "category": "chat", "prompt_text": "Hyderabad gurinchi cheppu", "expected_transcript": "hyderabad gurinchi cheppu", "expected_intent": "chat", "expected_target": "hyderabad"}
+{"id": "te_010", "lang": "te", "category": "chat", "prompt_text": "Ela unnav Bujji?", "expected_transcript": "ela unnav bujji", "expected_intent": "greeting", "expected_target": ""}
+{"id": "te_011", "lang": "te", "category": "chat", "prompt_text": "Namaskaram Bujji", "expected_transcript": "namaskaram bujji", "expected_intent": "greeting", "expected_target": ""}
+{"id": "te_012", "lang": "te", "category": "media", "prompt_text": "Sound penchu", "expected_transcript": "sound penchu", "expected_intent": "volume", "expected_target": "up"}
+{"id": "te_013", "lang": "te", "category": "media", "prompt_text": "Sound thagginchu", "expected_transcript": "sound thagginchu", "expected_intent": "volume", "expected_target": "down"}
+{"id": "te_014", "lang": "te", "category": "media", "prompt_text": "Sound aapeyi", "expected_transcript": "sound aapeyi", "expected_intent": "volume", "expected_target": "mute"}
+{"id": "te_015", "lang": "te", "category": "media", "prompt_text": "Volume penchu", "expected_transcript": "volume penchu", "expected_intent": "volume", "expected_target": "up"}
+{"id": "te_016", "lang": "te", "category": "media", "prompt_text": "Volume thagginchu", "expected_transcript": "volume thagginchu", "expected_intent": "volume", "expected_target": "down"}
+{"id": "te_017", "lang": "te", "category": "media", "prompt_text": "Pata aapu", "expected_transcript": "pata aapu", "expected_intent": "media", "expected_target": "pause"}
+{"id": "te_018", "lang": "te", "category": "media", "prompt_text": "Telugu songs pettu", "expected_transcript": "telugu songs pettu", "expected_intent": "media", "expected_target": "telugu songs"}
+{"id": "te_019", "lang": "te", "category": "chat", "prompt_text": "Malli cheppu", "expected_transcript": "malli cheppu", "expected_intent": "repeat", "expected_target": ""}
+{"id": "te_020", "lang": "te", "category": "system", "prompt_text": "Battery entha undi?", "expected_transcript": "battery entha undi", "expected_intent": "system_info", "expected_target": "battery"}
+{"id": "te_021", "lang": "te", "category": "system", "prompt_text": "Brightness penchu", "expected_transcript": "brightness penchu", "expected_intent": "brightness", "expected_target": "up"}
+{"id": "te_022", "lang": "te", "category": "system", "prompt_text": "Brightness thagginchu", "expected_transcript": "brightness thagginchu", "expected_intent": "brightness", "expected_target": "down"}
+{"id": "te_023", "lang": "te", "category": "system", "prompt_text": "Screen lock cheyyi", "expected_transcript": "screen lock cheyyi", "expected_intent": "lock_screen", "expected_target": ""}
+{"id": "te_024", "lang": "te", "category": "chat", "prompt_text": "Naaku aakali vesthundi", "expected_transcript": "naaku aakali vesthundi", "expected_intent": "chat", "expected_target": "food"}
+{"id": "te_025", "lang": "te", "category": "chat", "prompt_text": "Nenu bore avuthunnanu", "expected_transcript": "nenu bore avuthunnanu", "expected_intent": "chat", "expected_target": "bored"}
+{"id": "te_026", "lang": "te", "category": "chat", "prompt_text": "Eroju news enti?", "expected_transcript": "eroju news enti", "expected_intent": "search", "expected_target": "news"}
+{"id": "te_027", "lang": "te", "category": "control", "prompt_text": "Aapu Bujji", "expected_transcript": "aapu bujji", "expected_intent": "stop", "expected_target": ""}
+{"id": "te_028", "lang": "te", "category": "chat", "prompt_text": "Sarigga cheppu", "expected_transcript": "sarigga cheppu", "expected_intent": "chat", "expected_target": ""}
+{"id": "te_029", "lang": "te", "category": "chat", "prompt_text": "Oka manchi movie cheppu", "expected_transcript": "oka manchi movie cheppu", "expected_intent": "chat", "expected_target": "movie"}
+{"id": "te_030", "lang": "te", "category": "control", "prompt_text": "Sare vellu", "expected_transcript": "sare vellu", "expected_intent": "close_session", "expected_target": ""}
+{"id": "cs_001", "lang": "code-switch", "category": "app", "prompt_text": "YouTube open cheyyi", "expected_transcript": "youtube open cheyyi", "expected_intent": "open_app", "expected_target": "youtube"}
+{"id": "cs_002", "lang": "code-switch", "category": "app", "prompt_text": "Chrome open cheyyi", "expected_transcript": "chrome open cheyyi", "expected_intent": "open_app", "expected_target": "chrome"}
+{"id": "cs_003", "lang": "code-switch", "category": "app", "prompt_text": "WhatsApp open cheyyi", "expected_transcript": "whatsapp open cheyyi", "expected_intent": "open_app", "expected_target": "whatsapp"}
+{"id": "cs_004", "lang": "code-switch", "category": "app", "prompt_text": "VS Code open cheyyi", "expected_transcript": "vs code open cheyyi", "expected_intent": "open_app", "expected_target": "vs code"}
+{"id": "cs_005", "lang": "code-switch", "category": "app", "prompt_text": "Notepad open chesi ready unchu", "expected_transcript": "notepad open chesi ready unchu", "expected_intent": "open_app", "expected_target": "notepad"}
+{"id": "cs_006", "lang": "code-switch", "category": "app", "prompt_text": "Spotify open cheyyi", "expected_transcript": "spotify open cheyyi", "expected_intent": "open_app", "expected_target": "spotify"}
+{"id": "cs_007", "lang": "code-switch", "category": "app", "prompt_text": "Calculator open cheyyi", "expected_transcript": "calculator open cheyyi", "expected_intent": "open_app", "expected_target": "calculator"}
+{"id": "cs_008", "lang": "code-switch", "category": "app", "prompt_text": "Chrome close cheyyi", "expected_transcript": "chrome close cheyyi", "expected_intent": "close_app", "expected_target": "chrome"}
+{"id": "cs_009", "lang": "code-switch", "category": "app", "prompt_text": "Notepad close cheyyi", "expected_transcript": "notepad close cheyyi", "expected_intent": "close_app", "expected_target": "notepad"}
+{"id": "cs_010", "lang": "code-switch", "category": "media", "prompt_text": "Audio mute cheyyi", "expected_transcript": "audio mute cheyyi", "expected_intent": "volume", "expected_target": "mute"}
+{"id": "cs_011", "lang": "code-switch", "category": "media", "prompt_text": "Audio unmute cheyyi", "expected_transcript": "audio unmute cheyyi", "expected_intent": "volume", "expected_target": "unmute"}
+{"id": "cs_012", "lang": "code-switch", "category": "media", "prompt_text": "Music pause cheyyi", "expected_transcript": "music pause cheyyi", "expected_intent": "media", "expected_target": "pause"}
+{"id": "cs_013", "lang": "code-switch", "category": "system", "prompt_text": "Screenshot theeyi", "expected_transcript": "screenshot theeyi", "expected_intent": "screenshot", "expected_target": ""}
+{"id": "cs_014", "lang": "code-switch", "category": "time", "prompt_text": "Bujji ippudu time entha?", "expected_transcript": "bujji ippudu time entha", "expected_intent": "time", "expected_target": ""}
+{"id": "cs_015", "lang": "code-switch", "category": "chat", "prompt_text": "Bujji oka joke cheppu", "expected_transcript": "bujji oka joke cheppu", "expected_intent": "chat", "expected_target": "joke"}
+{"id": "cs_016", "lang": "code-switch", "category": "chat", "prompt_text": "Hyderabad facts five cheppu", "expected_transcript": "hyderabad facts five cheppu", "expected_intent": "chat", "expected_target": "hyderabad"}
+{"id": "cs_017", "lang": "code-switch", "category": "project", "prompt_text": "ByteSentinel project open cheyyi", "expected_transcript": "bytesentinel project open cheyyi", "expected_intent": "open_project", "expected_target": "bytesentinel"}
+{"id": "cs_018", "lang": "code-switch", "category": "project", "prompt_text": "AiVideozz gurinchi search cheyyi", "expected_transcript": "aivideozz gurinchi search cheyyi", "expected_intent": "search", "expected_target": "aivideozz"}
+{"id": "cs_019", "lang": "code-switch", "category": "project", "prompt_text": "Antigravity open cheyyi", "expected_transcript": "antigravity open cheyyi", "expected_intent": "open_app", "expected_target": "antigravity"}
+{"id": "cs_020", "lang": "code-switch", "category": "project", "prompt_text": "GitHub open cheyyi", "expected_transcript": "github open cheyyi", "expected_intent": "open_app", "expected_target": "github"}
+{"id": "cs_021", "lang": "code-switch", "category": "contact", "prompt_text": "Ravi ki WhatsApp call cheyyi", "expected_transcript": "ravi ki whatsapp call cheyyi", "expected_intent": "whatsapp_call", "expected_target": "ravi"}
+{"id": "cs_022", "lang": "code-switch", "category": "contact", "prompt_text": "Karthik ki WhatsApp message cheyyi", "expected_transcript": "karthik ki whatsapp message cheyyi", "expected_intent": "whatsapp_message", "expected_target": "karthik"}
+{"id": "cs_023", "lang": "code-switch", "category": "contact", "prompt_text": "Amma ki call cheyyi", "expected_transcript": "amma ki call cheyyi", "expected_intent": "whatsapp_call", "expected_target": "amma"}
+{"id": "cs_024", "lang": "code-switch", "category": "contact", "prompt_text": "Annaya ki message pampu", "expected_transcript": "annaya ki message pampu", "expected_intent": "whatsapp_message", "expected_target": "annaya"}
+{"id": "cs_025", "lang": "code-switch", "category": "reminder", "prompt_text": "5 minutes timer set cheyyi", "expected_transcript": "5 minutes timer set cheyyi", "expected_intent": "timer", "expected_target": "5 minutes"}
+{"id": "cs_026", "lang": "code-switch", "category": "search", "prompt_text": "Hyderabad weather search cheyyi", "expected_transcript": "hyderabad weather search cheyyi", "expected_intent": "search", "expected_target": "hyderabad weather"}
+{"id": "cs_027", "lang": "code-switch", "category": "control", "prompt_text": "Wait stop cheyyi", "expected_transcript": "wait stop cheyyi", "expected_intent": "stop", "expected_target": ""}
+{"id": "cs_028", "lang": "code-switch", "category": "control", "prompt_text": "Bujji bye, close cheyyi", "expected_transcript": "bujji bye close cheyyi", "expected_intent": "close_session", "expected_target": ""}
+{"id": "cs_029", "lang": "code-switch", "category": "connector", "prompt_text": "YouTube open cheyyi mariyu music pettu", "expected_transcript": "youtube open cheyyi mariyu music pettu", "expected_intent": "open_app", "expected_target": "youtube"}
+{"id": "cs_030", "lang": "code-switch", "category": "connector", "prompt_text": "Chrome open cheyyi kani GitHub lo search cheyyi", "expected_transcript": "chrome open cheyyi kani github lo search cheyyi", "expected_intent": "open_app", "expected_target": "chrome"}
