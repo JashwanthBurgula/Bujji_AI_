@@ -56,7 +56,7 @@ def ollama_stream_tokens(
         "messages": messages,
         "stream": True,
         "keep_alive": "10m",
-        "options": {"num_ctx": 1024, "num_thread": 6, "num_predict": 120},
+        "options": {"num_ctx": 1024, "num_thread": 4, "num_predict": 120},
     }
     session = requests.Session()
     session.trust_env = False

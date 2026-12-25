@@ -365,6 +365,8 @@ class LiveBargeInMonitor:
         min_consecutive_frames: int = 3,
         echo_suppressor=None,
         stream_factory: Optional[Callable] = None,
+        frame_processor: Optional[Callable[[np.ndarray], np.ndarray]] = None,
+        on_frame: Optional[Callable[[np.ndarray], bool]] = None,
     ) -> None:
         self._on_barge_in = on_barge_in
         self.sample_rate = sample_rate
@@ -376,6 +378,8 @@ class LiveBargeInMonitor:
             echo_suppressor=echo_suppressor,
         )
         self._stream_factory = stream_factory
+        self._frame_processor = frame_processor
+        self._on_frame = on_frame
         self._stream = None
         self._triggered = False
         self._active = False
@@ -389,7 +393,29 @@ class LiveBargeInMonitor:
         """Process a single mic frame; fires `on_barge_in` once when sustained speech occurs."""
         if not self._active or self._triggered:
             return False
-        if self._detector.feed_frame(frame):
+        proc_frame = frame
+        if self._frame_processor is not None:
+            try:
+                proc_frame = self._frame_processor(frame)
+            except Exception as exc:
+                logger.debug("LiveBargeInMonitor frame_processor error: %s", exc)
+        if self._on_frame is not None:
+            try:
+                accepted = bool(self._on_frame(proc_frame))
+            except Exception as exc:
+                logger.debug("LiveBargeInMonitor on_frame error: %s", exc)
+                accepted = False
+            if accepted:
+                self._triggered = True
+                ts = time.perf_counter()
+                self.detected_monotonic = ts
+                try:
+                    self._on_barge_in(ts)
+                except Exception as exc:
+                    logger.warning("LiveBargeInMonitor callback failed: %s", exc)
+                return True
+            return False
+        if self._detector.feed_frame(proc_frame):
             self._triggered = True
             ts = time.perf_counter()
             self.detected_monotonic = ts

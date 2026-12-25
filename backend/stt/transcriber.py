@@ -187,12 +187,13 @@ class WhisperTranscriber:
         }
         if self._resolved_device == "cpu":
             threads_raw = _os.getenv("BUJJI_STT_CPU_THREADS")
-            default_threads = int(getattr(self.config, "cpu_threads", 6) or 6)
             if threads_raw:
                 cpu_threads = int(threads_raw)
             else:
-                # Default to 6 threads on CPU (leaves headroom on 12T laptops for Vosk/TTS/audio).
-                cpu_threads = default_threads
+                # Measured on i7-1355U (12T): 10 threads = 2009ms median vs 8=2553ms, 6=3098ms.
+                # Reserve 2 threads for OS/GUI/audio so loopback is paused during decode anyway.
+                n_cpus = _os.cpu_count() or 8
+                cpu_threads = max(4, min(int(getattr(self.config, "cpu_threads", 10) or 10), max(4, n_cpus - 2)))
             if cpu_threads > 0:
                 model_kwargs["cpu_threads"] = cpu_threads
         try:

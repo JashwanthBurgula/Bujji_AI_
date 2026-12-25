@@ -69,7 +69,7 @@ class STTConfig:
     stt_language: str = "en"           # 'en', 'te', or 'auto' (default: 'en' to avoid auto-detect misfires)
     beam_size: int = 1
     best_of: int = 1
-    cpu_threads: int = 6
+    cpu_threads: int = 10
     temperature: Tuple[float, ...] = (0.0,)
     condition_on_previous_text: bool = False
 

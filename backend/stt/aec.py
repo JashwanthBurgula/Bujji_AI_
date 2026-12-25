@@ -15,12 +15,23 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import warnings
 from collections import deque
 from typing import Optional, Protocol
 
 import numpy as np
 
 logger = logging.getLogger("bujji.stt.aec")
+
+
+def rms_dbfs(frame: np.ndarray) -> float:
+    """Compute RMS level in dBFS for a mono/multi-channel float32 frame."""
+    if frame is None or len(frame) == 0:
+        return -120.0
+    mono = frame.mean(axis=1) if frame.ndim > 1 else frame
+    mono_f = np.asarray(mono, dtype=np.float32)
+    rms = float(np.sqrt(np.mean(mono_f * mono_f) + 1e-12))
+    return round(20.0 * float(np.log10(rms + 1e-12)), 2)
 
 
 class AECBackend(Protocol):
@@ -111,60 +122,90 @@ class WASAPILoopbackAEC:
         self,
         *,
         sample_rate: int = 16000,
-        chunk_ms: int = 40,
+        chunk_ms: int = 160,
         enabled: Optional[bool] = None,
         backend: Optional[AECBackend] = None,
     ) -> None:
         self.sample_rate = sample_rate
-        self.chunk_samples = max(160, int(sample_rate * (chunk_ms / 1000.0)))
+        # 160ms loopback chunks avoid Windows WASAPI scheduler underruns / discontinuity floods
+        self.chunk_samples = max(640, int(sample_rate * (chunk_ms / 1000.0)))
         if enabled is None:
             raw = os.environ.get("BUJJI_AEC_ENABLED", "true").strip().lower()
             enabled = raw in {"1", "true", "yes", "on"}
         self.enabled = bool(enabled)
         self._backend: AECBackend = backend or NLMSEchoCanceller()
         self._ref_ring: deque[np.ndarray] = deque(maxlen=64)
+        self._ref_stash: np.ndarray = np.zeros(0, dtype=np.float32)
         self._lock = threading.Lock()
         self._stop_ev = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._active = False
         self.loopback_available = False
+        self.discontinuity_count: int = 0
+        self.last_mic_rms_db: float = -120.0
+        self.last_ref_rms_db: float = -120.0
+        self.last_cleaned_rms_db: float = -120.0
 
     @property
     def last_erle_db(self) -> float:
         return float(getattr(self._backend, "last_erle_db", 0.0))
 
+    @property
+    def is_active(self) -> bool:
+        return self._active
+
     def push_reference(self, ref_frame: np.ndarray) -> None:
         """Manually feed a reference frame (also used by deterministic unit tests)."""
         mono = ref_frame.mean(axis=1) if ref_frame.ndim > 1 else ref_frame
         with self._lock:
-            self._ref_ring.append(np.asarray(mono, dtype=np.float32))
+            self._ref_ring.append(np.asarray(mono, dtype=np.float32).reshape(-1))
 
     def _get_latest_reference(self, n_samples: int) -> np.ndarray:
+        """Slice-aligned FIFO dequeue so large 160ms loopback blocks feed 40ms mic frames cleanly."""
         with self._lock:
-            if not self._ref_ring:
-                return np.zeros(n_samples, dtype=np.float32)
-            ref = self._ref_ring.popleft()
-        if len(ref) >= n_samples:
-            return ref[-n_samples:]
-        out = np.zeros(n_samples, dtype=np.float32)
-        out[-len(ref) :] = ref
-        return out
+            while len(self._ref_stash) < n_samples and self._ref_ring:
+                nxt = self._ref_ring.popleft()
+                self._ref_stash = (
+                    np.concatenate((self._ref_stash, nxt))
+                    if len(self._ref_stash) > 0
+                    else nxt
+                )
+            if len(self._ref_stash) >= n_samples:
+                out = self._ref_stash[:n_samples]
+                self._ref_stash = self._ref_stash[n_samples:]
+                return out
+            if len(self._ref_stash) > 0:
+                out = np.zeros(n_samples, dtype=np.float32)
+                out[-len(self._ref_stash) :] = self._ref_stash
+                self._ref_stash = np.zeros(0, dtype=np.float32)
+                return out
+            return np.zeros(n_samples, dtype=np.float32)
 
     def process_mic_frame(self, mic_frame: np.ndarray) -> np.ndarray:
-        """Return echo-cancelled mic frame (or untouched frame when AEC is disabled)."""
+        """Return echo-cancelled mic frame and update RMS/ERLE telemetry."""
         mono = mic_frame.mean(axis=1) if mic_frame.ndim > 1 else mic_frame
-        mono_f = np.asarray(mono, dtype=np.float32)
+        mono_f = np.asarray(mono, dtype=np.float32).reshape(-1)
+        self.last_mic_rms_db = rms_dbfs(mono_f)
         if not self.enabled:
+            self.last_ref_rms_db = -120.0
+            self.last_cleaned_rms_db = self.last_mic_rms_db
             return mono_f
         ref = self._get_latest_reference(len(mono_f))
-        return self._backend.process(mono_f, ref)
+        self.last_ref_rms_db = rms_dbfs(ref)
+        cleaned = self._backend.process(mono_f, ref)
+        self.last_cleaned_rms_db = rms_dbfs(cleaned)
+        return cleaned
 
     def start(self) -> bool:
-        """Start background WASAPI loopback capture thread; degrades safely if unavailable."""
+        """Start background WASAPI loopback capture thread; call ONLY while SPEAKING."""
         if not self.enabled or self._active:
             return self._active
         self._stop_ev.clear()
+        self.discontinuity_count = 0
         self._backend.reset()
+        with self._lock:
+            self._ref_ring.clear()
+            self._ref_stash = np.zeros(0, dtype=np.float32)
         self._active = True
         self._thread = threading.Thread(
             target=self._loopback_worker,
@@ -176,6 +217,7 @@ class WASAPILoopbackAEC:
 
     def stop(self) -> None:
         self._stop_ev.set()
+        was_active = self._active
         self._active = False
         t = self._thread
         self._thread = None
@@ -183,6 +225,12 @@ class WASAPILoopbackAEC:
             t.join(timeout=0.5)
         with self._lock:
             self._ref_ring.clear()
+            self._ref_stash = np.zeros(0, dtype=np.float32)
+        if was_active and self.discontinuity_count > 0:
+            logger.debug(
+                "WASAPI loopback stopped (suppressed %d data discontinuity warnings).",
+                self.discontinuity_count,
+            )
 
     def _loopback_worker(self) -> None:
         try:
@@ -194,12 +242,24 @@ class WASAPILoopbackAEC:
                 return
             mic = sc.get_microphone(id=str(speaker.name), include_loopback=True)
             self.loopback_available = True
-            logger.info("WASAPI loopback AEC active on speaker=%r (%d Hz).", speaker.name, self.sample_rate)
-            with mic.recorder(samplerate=self.sample_rate, channels=1) as recorder:
-                while not self._stop_ev.is_set():
-                    data = recorder.record(numframes=self.chunk_samples)
-                    if data is not None and len(data) > 0:
-                        self.push_reference(data)
+            logger.debug(
+                "WASAPI loopback AEC active on speaker=%r (%d Hz, chunk=%d).",
+                speaker.name,
+                self.sample_rate,
+                self.chunk_samples,
+            )
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                with mic.recorder(samplerate=self.sample_rate, channels=1) as recorder:
+                    while not self._stop_ev.is_set():
+                        data = recorder.record(numframes=self.chunk_samples)
+                        if caught:
+                            for w in caught:
+                                if "discontinuity" in str(w.message).lower():
+                                    self.discontinuity_count += 1
+                            caught.clear()
+                        if data is not None and len(data) > 0:
+                            self.push_reference(data)
         except Exception as exc:
             self.loopback_available = False
             logger.info("WASAPI loopback unavailable (%s); continuing with pass-through AEC.", exc)
