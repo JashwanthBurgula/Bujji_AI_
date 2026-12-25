@@ -26,6 +26,11 @@ logger = logging.getLogger("bujji.llm.hedged_stream")
 
 _DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
 _DEFAULT_OLLAMA_MODEL = "qwen2.5:3b"
+BREVITY_SYSTEM_PROMPT = (
+    "You are Bujji, a concise voice assistant. "
+    "Reply in at most 2 to 3 short, natural spoken sentences. "
+    "No numbered lists, bullet points, or markdown."
+)
 
 
 def get_hedge_ms() -> float:
@@ -44,11 +49,12 @@ def ollama_stream_tokens(
     url: str = _DEFAULT_OLLAMA_URL,
     cancel_event: Optional[threading.Event] = None,
     timeout_s: float = 15.0,
+    num_predict: int = 85,
 ) -> Iterator[str]:
     """Stream tokens from local Ollama bypassing environment proxies (`trust_env=False`)."""
     messages = []
-    if system_prompt:
-        messages.append({"role": "system", "content": system_prompt})
+    eff_system = (system_prompt or "").strip() or BREVITY_SYSTEM_PROMPT
+    messages.append({"role": "system", "content": eff_system})
     messages.append({"role": "user", "content": prompt})
 
     payload = {
@@ -56,7 +62,7 @@ def ollama_stream_tokens(
         "messages": messages,
         "stream": True,
         "keep_alive": "10m",
-        "options": {"num_ctx": 1024, "num_thread": 4, "num_predict": 120},
+        "options": {"num_ctx": 1024, "num_thread": 4, "num_predict": int(num_predict)},
     }
     session = requests.Session()
     session.trust_env = False
@@ -150,17 +156,35 @@ class HedgedLLMStreamer:
                 return winner[0] == source
 
         def _run_primary() -> None:
+            p_first = False
             try:
                 if self._primary_fn is None:
                     raise RuntimeError("No primary stream configured")
+                logger.info("[HedgedLLM] primary_started t=0ms hedge_delay_ms=%.0f", self.hedge_delay_s * 1000.0)
                 for tok in self._primary_fn(prompt, primary_cancel):
                     if primary_cancel.is_set() or (cancel_event is not None and cancel_event.is_set()):
                         break
-                    if tok and _claim_winner("primary"):
-                        out_q.put(("primary", tok, None))
+                    if tok:
+                        if not p_first:
+                            p_first = True
+                            logger.info(
+                                "[HedgedLLM] primary_first_chunk_ms=%.1f",
+                                (time.perf_counter() - t0) * 1000.0,
+                            )
+                        if _claim_winner("primary"):
+                            out_q.put(("primary", tok, None))
+                if not p_first and not primary_cancel.is_set():
+                    logger.warning(
+                        "[HedgedLLM] primary_ended_empty after %.1fms",
+                        (time.perf_counter() - t0) * 1000.0,
+                    )
                 out_q.put(("primary", None, None))
             except Exception as exc:
-                logger.warning("[HedgedLLM] Primary SSE stream failed: %s", exc)
+                logger.warning(
+                    "[HedgedLLM] primary_error after %.1fms: %s",
+                    (time.perf_counter() - t0) * 1000.0,
+                    exc,
+                )
                 out_q.put(("primary", None, exc))
             finally:
                 primary_done.set()
