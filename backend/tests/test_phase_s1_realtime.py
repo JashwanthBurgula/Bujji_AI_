@@ -461,3 +461,125 @@ def test_barge_keyword_default_true_and_partials_default_false():
         assert _env_bool("BUJJI_BARGE_REQUIRE_KEYWORD", True) is True
         assert _env_bool("BUJJI_S1_PARTIALS", False) is False
         assert s1_streaming_enabled() is False
+
+
+# ---------------------------------------------------------------------------
+# 7. S1.2 Base EN Default, Echo-Tail Guard, Brevity Hedge, Direct edge_tts
+# ---------------------------------------------------------------------------
+
+
+def test_stt_config_en_default_base_with_small_override():
+    from stt.config import STTConfig
+
+    with patch.dict("os.environ", {"BUJJI_LANGUAGE": "en"}, clear=True), \
+         patch("stt.config._cuda_available", return_value=False):
+        assert STTConfig.from_env().model_size == "base"
+
+    with patch.dict("os.environ", {"BUJJI_LANGUAGE": "en", "BUJJI_WHISPER_MODEL": "small"}, clear=True), \
+         patch("stt.config._cuda_available", return_value=False):
+        assert STTConfig.from_env().model_size == "small"
+
+    with patch.dict("os.environ", {"BUJJI_LANGUAGE": "te"}, clear=True), \
+         patch("stt.config._cuda_available", return_value=False):
+        assert STTConfig.from_env().model_size == "small"
+
+
+def test_echo_tail_rejection_and_cooldown(tmp_path: Path, caplog):
+    store = TurnMetricsStore(db_path=tmp_path / "echo.db")
+    rt = RealtimeVoiceRuntime(
+        llm=MagicMock(),
+        synthesize_fn=lambda _t, _l: b"WAV",
+        play_fn=lambda _w, _e: None,
+        metrics_store=store,
+        aec=WASAPILoopbackAEC(enabled=False),
+    )
+    try:
+        rt.record_spoken_reply(
+            "The city is a significant economic center and has a vibrant culture."
+        )
+        # Real Turn 5 failure pattern: low-conf echo matching spoken reply MUST be rejected
+        with caplog.at_level("INFO", logger="bujji.voice.runtime"):
+            is_echo, overlap = rt.is_echo_tail(
+                "Economic Center, that's the significance", 0.25
+            )
+        assert is_echo is True and overlap >= 0.40
+        assert any("echo_tail_rejected" in r.getMessage() for r in caplog.records)
+
+        # High-confidence user speech or unrelated question MUST pass
+        assert rt.is_echo_tail("Tell me a joke", 0.30)[0] is False
+        assert rt.is_echo_tail("economic center", 0.85)[0] is False
+    finally:
+        rt.shutdown()
+
+
+def test_ollama_hedge_enforces_brevity_system_prompt_and_num_predict():
+    from llm.hedged_stream import BREVITY_SYSTEM_PROMPT
+
+    captured = {}
+    fake_resp = MagicMock()
+    fake_resp.iter_lines.return_value = [
+        b'{"message": {"content": "Short reply."}, "done": true}',
+    ]
+    fake_resp.__enter__.return_value = fake_resp
+    fake_resp.__exit__.return_value = False
+
+    fake_session = MagicMock()
+    fake_session.trust_env = True
+
+    def _fake_post(_url, json=None, **_kwargs):
+        captured["payload"] = json
+        return fake_resp
+
+    fake_session.post.side_effect = _fake_post
+
+    with patch("llm.hedged_stream.requests.Session", return_value=fake_session):
+        out = list(ollama_stream_tokens("Tell me 5 facts about Hyderabad", system_prompt=""))
+
+    assert "".join(out) == "Short reply."
+    assert captured["payload"]["options"]["num_predict"] == 85
+    assert captured["payload"]["options"]["num_thread"] == 4
+    assert captured["payload"]["messages"][0]["role"] == "system"
+    assert captured["payload"]["messages"][0]["content"] == BREVITY_SYSTEM_PROMPT
+    assert fake_session.trust_env is False
+
+
+def test_hedged_llm_logs_primary_first_chunk_ms(caplog):
+    def _fast_primary(_p: str, _ev: threading.Event):
+        yield "Hi."
+
+    streamer = HedgedLLMStreamer(
+        primary_stream_fn=_fast_primary,
+        hedge_stream_fn=lambda _p, _e: iter(()),
+        hedge_delay_ms=200.0,
+    )
+    with caplog.at_level("INFO", logger="bujji.llm.hedged_stream"):
+        assert list(streamer.stream("hi")) == ["Hi."]
+    msgs = [r.getMessage() for r in caplog.records]
+    assert any("primary_started" in m for m in msgs)
+    assert any("primary_first_chunk_ms=" in m for m in msgs)
+
+
+def test_direct_edge_tts_fast_route_for_dynamic_en():
+    import voice_loop
+
+    fake_edge = MagicMock()
+    fake_edge.generate.return_value = b"EDGE_WAV"
+    fake_mgr = MagicMock()
+    fake_mgr.engines = {"edge_tts": fake_edge, "mother_voice": MagicMock()}
+
+    with patch.dict("os.environ", {"BUJJI_TTS_EN": "edge"}):
+        wav = voice_loop._synthesize_speech_responsive(
+            fake_mgr, text="Opening YouTube.", language="en", speaker=MagicMock(), wake_mode=True
+        )
+    assert wav == b"EDGE_WAV"
+    fake_edge.generate.assert_called_once()
+    fake_mgr.generate_speech.assert_not_called()
+
+    # Switching BUJJI_TTS_EN=xtts restores normal TTSManager routing
+    fake_mgr.generate_speech.return_value = b"XTTS_WAV"
+    with patch.dict("os.environ", {"BUJJI_TTS_EN": "xtts"}):
+        wav2 = voice_loop._synthesize_speech_responsive(
+            fake_mgr, text="Opening YouTube.", language="en", speaker=MagicMock(), wake_mode=True
+        )
+    assert wav2 == b"XTTS_WAV"
+    fake_mgr.generate_speech.assert_called_once()
