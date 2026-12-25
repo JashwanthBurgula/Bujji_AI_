@@ -1,0 +1,351 @@
+"""
+backend/tests/test_phase_s1_realtime.py -- Phase S1 real-time streaming & AEC test suite.
+
+Covers:
+  - EventBus backpressure policies (audio drop-oldest, partial coalesce-latest, FIFO, kill broadcast)
+  - NLMSEchoCanceller ERLE attenuation of synthetic speaker echo while preserving "Stop" speech
+  - WASAPILoopbackAEC graceful disabled/unavailable pass-through
+  - HedgedLLMStreamer: fast primary cancels hedge; slow/stalled primary triggers 1.8s Ollama hedge;
+    ollama_stream_tokens enforces session.trust_env = False
+  - Confidence gate S1 fixes:
+      * "Yes" at conf=0.52 with has_pending_confirmation=True bypasses ASK_REPEAT (no repeat loop)
+      * "open YouTube" at conf=0.58 acts directly (>= 0.55 safe known)
+      * "delete old files" at conf=0.65 still ECHO_CONFIRM
+  - RealtimeVoiceRuntime end-to-end streaming (Vosk partial -> Orb + read-only intent prefetch,
+    hedged token stream -> StreamingTTSPlayer, real first_audio_ms persisted to SQLite)
+  - BUJJI_S1_STREAMING defaults to false (clean rollback)
+  - GeminiLLM.stream_generate streams chunks cleanly
+"""
+
+from __future__ import annotations
+
+import re
+import threading
+import time
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import numpy as np
+import pytest
+
+from core.events import (
+    AudioFrameEvent,
+    EventBus,
+    STTPartialEvent,
+    SystemKillEvent,
+    TTSFirstAudioEvent,
+)
+from llm.hedged_stream import HedgedLLMStreamer, ollama_stream_tokens
+from stt.aec import NLMSEchoCanceller, WASAPILoopbackAEC
+from stt.confidence import ConfidenceTier, evaluate_confidence
+from voice.contracts import TurnState
+from voice.metrics_store import TurnMetricsStore
+from voice.runtime import (
+    RealtimeVoiceRuntime,
+    intent_prefetch_readonly,
+    s1_streaming_enabled,
+)
+
+
+# ---------------------------------------------------------------------------
+# 1. EventBus backpressure policies
+# ---------------------------------------------------------------------------
+
+
+def test_event_bus_backpressure_and_kill_broadcast():
+    bus = EventBus(audio_maxsize=5, fifo_maxsize=16)
+
+    for i in range(12):
+        bus.publish("audio.frame", AudioFrameEvent(turn_id=i, rms_db=-20.0, is_speech=True))
+    assert bus.dropped_audio_frames == 7
+    kept = bus.drain_audio_frames()
+    assert [ev.turn_id for ev in kept] == [7, 8, 9, 10, 11]
+
+    bus.publish("stt.partial", STTPartialEvent(turn_id=1, task_id="t1", text="open"))
+    bus.publish("stt.partial", STTPartialEvent(turn_id=1, task_id="t1", text="open you"))
+    bus.publish(
+        "stt.partial",
+        STTPartialEvent(turn_id=1, task_id="t1", text="open youtube", prefetched_tool="apps"),
+    )
+    assert bus.coalesced_partials == 2
+    latest = bus.pop_latest_partial()
+    assert latest is not None and latest.text == "open youtube"
+    assert bus.pop_latest_partial() is None
+
+    kills = []
+    bus.subscribe("system.kill", lambda ev: kills.append(ev.reason))
+    bus.publish("system.kill", SystemKillEvent(reason="hotkey"))
+    assert kills == ["hotkey"]
+
+
+# ---------------------------------------------------------------------------
+# 2. NLMS AEC & WASAPI Loopback wrapper
+# ---------------------------------------------------------------------------
+
+
+def test_nlms_echo_canceller_reduces_echo_and_preserves_barge_in_speech():
+    rng = np.random.default_rng(42)
+    sr = 16000
+    aec = NLMSEchoCanceller(filter_len=128, mu=0.35)
+
+    # Known acoustic path: speaker delayed by 12 samples with attenuation 0.6
+    n_total = sr // 2
+    ref = (0.3 * rng.standard_normal(n_total)).astype(np.float32)
+    echo = np.zeros_like(ref)
+    echo[12:] = 0.6 * ref[:-12]
+
+    block = 640  # 40ms
+    erles = []
+    for start in range(0, n_total, block):
+        _ = aec.process(echo[start : start + block], ref[start : start + block])
+        erles.append(aec.last_erle_db)
+    # After convergence, speaker echo must be strongly attenuated
+    assert max(erles[-3:]) > 6.0, f"Expected ERLE > 6 dB, got {erles[-3:]}"
+
+    # Double-talk ("Stop" speech over speaker echo): residual energy stays clearly present
+    t = np.arange(block, dtype=np.float32) / float(sr)
+    stop_voice = (0.35 * np.sin(2.0 * np.pi * 300.0 * t)).astype(np.float32)
+    tail_ref = ref[-block:]
+    tail_echo = np.zeros_like(tail_ref)
+    tail_echo[12:] = 0.6 * tail_ref[:-12]
+    cleaned = aec.process(tail_echo + stop_voice, tail_ref)
+    rms_clean = float(np.sqrt(np.mean(cleaned * cleaned)))
+    assert rms_clean > 0.12
+
+
+def test_wasapi_loopback_aec_disabled_and_silent_passthrough():
+    aec = WASAPILoopbackAEC(enabled=False)
+    frame = np.ones(320, dtype=np.float32) * 0.25
+    assert np.allclose(aec.process_mic_frame(frame), frame)
+    assert aec.start() is False
+    aec.stop()
+
+    aec_on = WASAPILoopbackAEC(enabled=True)
+    # No loopback reference pushed -> untouched pass-through
+    assert np.allclose(aec_on.process_mic_frame(frame), frame)
+
+
+# ---------------------------------------------------------------------------
+# 3. HedgedLLMStreamer (fast primary vs 1.8s hedge) + trust_env=False
+# ---------------------------------------------------------------------------
+
+
+def test_hedged_llm_fast_primary_cancels_hedge():
+    hedge_called = threading.Event()
+
+    def _fast_primary(_p: str, _ev: threading.Event):
+        yield "Hello "
+        yield "Jashwanth."
+
+    def _slow_hedge(_p: str, _ev: threading.Event):
+        hedge_called.set()
+        yield "fallback"
+
+    streamer = HedgedLLMStreamer(
+        primary_stream_fn=_fast_primary,
+        hedge_stream_fn=_slow_hedge,
+        hedge_delay_ms=200.0,
+    )
+    ft = []
+    tokens = list(streamer.stream("hi", on_first_token=lambda s, ms: ft.append((s, ms))))
+    assert "".join(tokens) == "Hello Jashwanth."
+    assert streamer.last_winner == "primary"
+    assert ft and ft[0][0] == "primary"
+    time.sleep(0.25)
+    assert not hedge_called.is_set()
+
+
+def test_hedged_llm_stalled_primary_triggers_ollama_hedge():
+    def _stalled_primary(_p: str, cancel_ev: threading.Event):
+        cancel_ev.wait(timeout=2.0)
+        if False:  # pragma: no cover
+            yield ""
+
+    def _fast_hedge(_p: str, _ev: threading.Event):
+        yield "Warm "
+        yield "Ollama reply."
+
+    streamer = HedgedLLMStreamer(
+        primary_stream_fn=_stalled_primary,
+        hedge_stream_fn=_fast_hedge,
+        hedge_delay_ms=80.0,
+    )
+    tokens = list(streamer.stream("hi"))
+    assert "".join(tokens) == "Warm Ollama reply."
+    assert streamer.last_winner == "ollama_3b"
+    assert streamer.last_first_token_ms is not None and streamer.last_first_token_ms >= 60.0
+
+
+def test_ollama_stream_tokens_disables_env_proxy():
+    fake_resp = MagicMock()
+    fake_resp.iter_lines.return_value = [
+        b'{"message": {"content": "Hi"}, "done": false}',
+        b'{"message": {"content": "!"}, "done": true}',
+    ]
+    fake_resp.__enter__.return_value = fake_resp
+    fake_resp.__exit__.return_value = False
+
+    fake_session = MagicMock()
+    fake_session.trust_env = True
+    fake_session.post.return_value = fake_resp
+
+    with patch("llm.hedged_stream.requests.Session", return_value=fake_session):
+        out = list(ollama_stream_tokens("hello"))
+    assert out == ["Hi", "!"]
+    assert fake_session.trust_env is False
+    fake_session.close.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# 4. S1 Confidence Gate Fixes (pending confirmation bypass + safe 0.55)
+# ---------------------------------------------------------------------------
+
+
+def test_confidence_pending_confirmation_bypasses_ask_repeat():
+    for word in ("Yes", "yeah", "ok", "no", "cancel"):
+        dec = evaluate_confidence(
+            0.52,
+            word,
+            language="en",
+            is_action=False,
+            task_id="t-conf",
+            has_pending_confirmation=True,
+        )
+        assert dec.tier == ConfidenceTier.ACT, f"{word} should bypass ASK_REPEAT"
+        assert dec.should_call_llm is False
+
+    # Without pending confirmation, "Yes" at 0.52 still asks to repeat
+    dec_no_pending = evaluate_confidence(
+        0.52,
+        "Yes",
+        language="en",
+        is_action=False,
+        task_id="t-conf2",
+        has_pending_confirmation=False,
+    )
+    assert dec_no_pending.tier == ConfidenceTier.ASK_REPEAT
+
+
+def test_confidence_safe_known_058_acts_and_destructive_065_echo_confirms():
+    safe_dec = evaluate_confidence(
+        0.58,
+        "open YouTube",
+        language="en",
+        is_action=True,
+        task_id="t-safe",
+    )
+    assert safe_dec.tier == ConfidenceTier.ACT
+
+    dest_dec = evaluate_confidence(
+        0.65,
+        "delete old files",
+        language="en",
+        is_action=True,
+        task_id="t-dest",
+    )
+    assert dest_dec.tier == ConfidenceTier.ECHO_CONFIRM
+    assert dest_dec.should_call_llm is False
+
+
+def test_s1_streaming_flag_defaults_off():
+    with patch.dict("os.environ", {}, clear=True):
+        assert s1_streaming_enabled() is False
+    with patch.dict("os.environ", {"BUJJI_S1_STREAMING": "true"}):
+        assert s1_streaming_enabled() is True
+
+
+# ---------------------------------------------------------------------------
+# 5. RealtimeVoiceRuntime End-to-End Streaming & Read-Only Intent Prefetch
+# ---------------------------------------------------------------------------
+
+
+def test_intent_prefetch_readonly_never_calls_handler():
+    handler = MagicMock()
+    tool = MagicMock()
+    tool.name = "youtube"
+    tool._compiled = [re.compile(r"\byoutube\b", re.I)]
+    tool.handler = handler
+    router = MagicMock()
+    router._tools = [tool]
+
+    assert intent_prefetch_readonly("open youtube", router) == "youtube"
+    handler.assert_not_called()
+
+
+def test_realtime_voice_runtime_streams_partials_and_records_first_audio(tmp_path: Path):
+    metrics_db = tmp_path / "s1_metrics.db"
+    store = TurnMetricsStore(db_path=metrics_db)
+    fake_orb = MagicMock()
+
+    partial_adapter = MagicMock()
+    partial_adapter.accept_chunk.return_value = "open youtube"
+
+    tool = MagicMock()
+    tool.name = "apps"
+    tool._compiled = [re.compile(r"\bopen\b", re.I)]
+    fake_router = MagicMock()
+    fake_router._tools = [tool]
+
+    fake_llm = MagicMock()
+    fake_llm.stream_generate.return_value = iter(["Hello Jashwanth. ", "Ready to help!"])
+
+    played_wavs = []
+    first_audio_events = []
+
+    rt = RealtimeVoiceRuntime(
+        llm=fake_llm,
+        synthesize_fn=lambda txt, _lg: f"WAV:{txt}".encode(),
+        play_fn=lambda wav, _ev: played_wavs.append(wav),
+        orb=fake_orb,
+        tool_router=fake_router,
+        metrics_store=store,
+        aec=WASAPILoopbackAEC(enabled=False),
+        partial_adapter=partial_adapter,
+        hedge_delay_ms=200.0,
+    )
+    rt.event_bus.subscribe("tts.first_audio", lambda ev: first_audio_events.append(ev))
+    try:
+        rt.turn_manager.open_session(reason="test", start_state=TurnState.LISTENING)
+        rt.begin_partial_turn()
+        p_ev = rt.feed_audio_chunk(np.zeros(640, dtype=np.float32))
+        assert p_ev is not None and p_ev.text == "open youtube"
+        assert p_ev.prefetched_tool == "apps"
+        fake_orb.send_transcript.assert_called_with("open youtube", is_final=False, turn_id=1)
+
+        rt.turn_manager.transition(TurnState.THINKING, reason="endpoint")
+        reply, winner, ft_ms = rt.stream_chat_and_speak(
+            "say hello",
+            language="en",
+            endpoint_monotonic=time.perf_counter(),
+        )
+        assert reply == "Hello Jashwanth. Ready to help!"
+        assert winner == "primary"
+        assert ft_ms is not None and ft_ms >= 0.0
+        assert len(played_wavs) == 2
+        assert len(first_audio_events) == 1
+        assert isinstance(first_audio_events[0], TTSFirstAudioEvent)
+
+        rt.turn_manager.finish_turn(outcome="completed")
+        summary = store.summarize()
+        assert summary.total_turns == 1
+        stage_names = {s.stage for s in summary.stages}
+        assert "first_partial_ms" in stage_names
+        assert "llm_first_token_ms" in stage_names
+        assert "first_audio_ms" in stage_names
+    finally:
+        rt.shutdown()
+
+
+def test_gemini_stream_generate_yields_deltas():
+    from llm.gemini import GeminiLLM
+
+    c1 = MagicMock()
+    c1.text = "Two "
+    c2 = MagicMock()
+    c2.text = "sentences."
+    fake_client = MagicMock()
+    fake_client.models.generate_content_stream.return_value = iter([c1, c2])
+
+    gem = GeminiLLM(model="gemini-3.5-flash-lite", api_key="test-placeholder", client=fake_client)
+    out = list(gem.stream_generate("hi"))
+    assert out == ["Two ", "sentences."]

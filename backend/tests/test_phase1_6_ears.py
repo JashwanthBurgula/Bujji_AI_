@@ -165,9 +165,9 @@ def test_vocab_loader_and_prompt_builder(tmp_path: Path):
     [
         (0.90, True, "en", ConfidenceTier.ACT, True),
         (0.75, False, "te", ConfidenceTier.ACT, True),
-        (0.65, True, "en", ConfidenceTier.ACT, True),          # safe known 'open youtube' >= 0.65 acts
-        (0.60, True, "en", ConfidenceTier.ECHO_CONFIRM, False), # < 0.65 action echo-confirms
-        (0.60, True, "te", ConfidenceTier.ECHO_CONFIRM, False),
+        (0.65, True, "en", ConfidenceTier.ACT, True),          # safe known 'open youtube' >= 0.55 acts
+        (0.60, True, "en", ConfidenceTier.ACT, True),          # safe known 'open youtube' >= 0.55 acts (S1)
+        (0.60, True, "te", ConfidenceTier.ACT, True),          # safe known >= 0.55 acts (S1)
         (0.60, False, "en", ConfidenceTier.ANSWER, True),
         (0.55, False, "te", ConfidenceTier.ANSWER, True),
         (0.44, True, "te", ConfidenceTier.ASK_REPEAT, False),
@@ -176,10 +176,11 @@ def test_vocab_loader_and_prompt_builder(tmp_path: Path):
     ],
 )
 def test_confidence_three_tiers_and_logging(conf, is_action, lang, expected_tier, expect_llm, caplog):
+    sample_text = "open youtube" if is_action else "how is the weather today"
     with caplog.at_level("INFO", logger="bujji.stt.confidence"):
         dec = evaluate_confidence(
             conf,
-            "open youtube",
+            sample_text,
             language=lang,
             is_action=is_action,
             task_id="task-xyz",
@@ -246,9 +247,9 @@ def test_voice_loop_pushes_transcript_and_echo_confirms_mid_conf_action():
     fake_res = MagicMock()
     fake_res.accepted = True
     fake_res.rejection_reason = ""
-    fake_res.text = "open youtube"
+    fake_res.text = "delete old files"
     fake_res.language = "en"
-    fake_res.confidence = 0.62  # mid-tier action -> ECHO_CONFIRM, no LLM call
+    fake_res.confidence = 0.62  # destructive mid-tier action -> ECHO_CONFIRM, no LLM call
     fake_res.is_ambiguous = False
     fake_stt.transcribe_numpy.return_value = fake_res
 
@@ -270,7 +271,7 @@ def test_voice_loop_pushes_transcript_and_echo_confirms_mid_conf_action():
         )
 
     assert ok is True
-    fake_orb.send_transcript.assert_called_once_with("open youtube", is_final=True, turn_id=1)
+    fake_orb.send_transcript.assert_called_once_with("delete old files", is_final=True, turn_id=1)
     fake_llm.generate.assert_not_called()
     assert "confirm" in mock_synth.call_args.kwargs["text"].lower()
 
