@@ -1,0 +1,62 @@
+{
+  "projects": [
+    "Bujji",
+    "ByteSentinel",
+    "AiVideozz",
+    "Antigravity"
+  ],
+  "places": [
+    "Hyderabad"
+  ],
+  "apps": [
+    "YouTube",
+    "Chrome",
+    "WhatsApp",
+    "Spotify",
+    "VS Code",
+    "Notepad",
+    "Calculator",
+    "GitHub",
+    "Claude",
+    "Claude AI",
+    "ChatGPT",
+    "Gemini",
+    "Perplexity",
+    "Cursor"
+  ],
+  "telugu_commands": [
+    "ippudu",
+    "entha",
+    "samayam",
+    "cheyyi",
+    "chesi",
+    "aapu",
+    "cheppu",
+    "vaddu",
+    "aagandi",
+    "penchu",
+    "thagginchu",
+    "aapeyi",
+    "pampu",
+    "malli",
+    "mariyu",
+    "kani",
+    "gurinchi",
+    "vellostha",
+    "namaskaram"
+  ],
+  "telugu_script": [
+    "బుజ్జి",
+    "ఇప్పుడు",
+    "సమయం",
+    "ఎంత",
+    "చెయ్యి",
+    "ఆపు",
+    "చెప్పు",
+    "వద్దు",
+    "నమస్కారం",
+    "యూట్యూబ్",
+    "వాట్సాప్"
+  ],
+  "custom_terms": []
+}

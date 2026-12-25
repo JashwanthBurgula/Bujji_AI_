@@ -194,12 +194,43 @@ class WhisperTranscriber:
                 cpu_threads = max(default_threads, min(8, _os.cpu_count() or 8))
             if cpu_threads > 0:
                 model_kwargs["cpu_threads"] = cpu_threads
-        self._model = WhisperModel(
-            self.config.model_size,
-            **model_kwargs,
-        )
+        try:
+            self._model = WhisperModel(
+                self.config.model_size,
+                **model_kwargs,
+            )
+        except Exception as exc:
+            from voice.contracts import StreamingSTTError
+
+            raise StreamingSTTError(
+                f"Failed to load faster-whisper model '{self.config.model_size}': {exc}. "
+                "Check BUJJI_WHISPER_MODEL or download the model before starting (no silent downgrade).",
+                details={
+                    "model_size": self.config.model_size,
+                    "device": self._resolved_device,
+                    "compute_type": self._resolved_compute,
+                },
+            ) from exc
         elapsed = time.time() - t0
         logger.info("faster-whisper '%s' loaded in %.2fs.", self.config.model_size, elapsed)
+
+    def warmup(self) -> float:
+        """Run a 1-second silent warmup pass so the first live turn avoids cold JIT latency."""
+        t0 = time.perf_counter()
+        silent = np.zeros(self.config.sample_rate, dtype=np.float32)
+        try:
+            list(self._model.transcribe(silent, beam_size=1, vad_filter=False)[0])
+        except Exception as exc:
+            logger.debug("STT warmup skipped: %s", exc)
+        return round((time.perf_counter() - t0) * 1000.0, 2)
+
+    def preload_async(self):
+        """Warm the already-loaded model in a background daemon thread."""
+        import threading
+
+        t = threading.Thread(target=self.warmup, name="bujji-stt-warmup", daemon=True)
+        t.start()
+        return t
 
     def transcribe_numpy(
         self,

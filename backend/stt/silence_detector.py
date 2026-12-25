@@ -91,7 +91,18 @@ class SilenceBasedRecorder:
         self.min_speech_s        = min_speech_s
         self.pre_roll_frames     = pre_roll_frames
         self.no_speech_timeout_s = no_speech_timeout_s
-        self._vad                = vad or default_vad
+        if vad is not None:
+            self._vad = vad
+        else:
+            try:
+                from stt.silero_vad import SileroVADAdapter
+
+                self._vad = SileroVADAdapter(
+                    sample_rate=sample_rate,
+                    energy_fallback=default_vad,
+                )
+            except Exception:
+                self._vad = default_vad
         self.device              = device
         # Honest endpointing timestamps updated on every record() call
         self.last_endpoint_ms: Optional[float] = None

@@ -134,8 +134,15 @@ class STTConfig:
         if lang not in ("en", "te", "auto"):
             lang = "en"
 
-        # Model: default 'base' on CPU for ~1.2s latency, allow override via BUJJI_WHISPER_MODEL
+        # Model: default 'base' until P1.6 personal benchmark selects winner via BUJJI_WHISPER_MODEL
         model_size = os.environ.get("BUJJI_WHISPER_MODEL", "base").strip()
+        if not model_size:
+            from voice.contracts import StreamingSTTError
+
+            raise StreamingSTTError(
+                "BUJJI_WHISPER_MODEL is empty; specify a valid model (e.g. base, small, medium).",
+                details={"env": "BUJJI_WHISPER_MODEL"},
+            )
 
         # If CUDA is available and user hasn't pinned model to small, prefer large-v3-turbo
         if _cuda_available() and "BUJJI_WHISPER_MODEL" not in os.environ:
@@ -145,6 +152,18 @@ class STTConfig:
         post_roll = int(os.environ.get("BUJJI_STT_POST_ROLL_MS", "300"))
         vad_thresh = float(os.environ.get("BUJJI_STT_VAD_THRESHOLD", "0.30"))
         fuzzy_thresh = float(os.environ.get("BUJJI_STT_FUZZY_THRESHOLD", "85.0"))
+
+        try:
+            from stt.vocab import build_vocab_prompts
+
+            vocab = build_vocab_prompts()
+            en_prompt = vocab.english_prompt
+            bi_prompt = vocab.bilingual_prompt
+            hotwords = vocab.hotwords
+        except Exception:
+            en_prompt = cls.english_initial_prompt
+            bi_prompt = cls.initial_prompt
+            hotwords = cls.hotwords
 
         return cls(
             model_size=model_size,
@@ -156,6 +175,9 @@ class STTConfig:
             post_roll_ms=post_roll,
             vad_threshold=vad_thresh,
             fuzzy_threshold=fuzzy_thresh,
+            english_initial_prompt=en_prompt,
+            initial_prompt=bi_prompt,
+            hotwords=hotwords,
         )
 
 

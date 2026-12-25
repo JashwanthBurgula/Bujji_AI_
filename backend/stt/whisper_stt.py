@@ -92,6 +92,10 @@ class WhisperSTT(STTEngine):
     def model_size(self) -> str:
         return self._transcriber.config.model_size
 
+    def preload_async(self):
+        """Warm the underlying Whisper model in a background daemon thread."""
+        return self._transcriber.preload_async()
+
     def transcribe(
         self,
         audio: np.ndarray | str | Path,
