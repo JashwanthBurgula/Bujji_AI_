@@ -117,6 +117,18 @@ def make_action_handler(store: ReminderStore):
         logger.info("[ACTION] Duration: %s", intent.duration_seconds)
         logger.info("[ACTION] Routing to ActionRouter")
 
+        # Seam 2: Standalone fail-closed guard (no-op when BUJJI_KERNEL_GUARD=false).
+        from kernel_bridge.guard import check_tool_guard
+
+        guard_res = check_tool_guard(
+            "action_engine",
+            {"intent": str(intent.intent), "target": str(intent.target or "")},
+            target=str(intent.target or ""),
+            raw_text=text,
+        )
+        if guard_res is not None and not guard_res.allowed:
+            return guard_res.spoken_message or "Blocked by safety policy."
+
         # Step 4: REAL execution -- must happen BEFORE confirmation
         try:
             result = _router.route(intent)

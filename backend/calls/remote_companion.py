@@ -642,6 +642,26 @@ class RemoteCallSession:
         # Immediate acoustic feedback so the caller knows Bujji is working on the task
         self.speak_in_call("Working on that right now for you, Sir...")
 
+        # 6a. Under BUJJI_KERNEL_GUARD=true, remote callers are strictly read-only.
+        from kernel_bridge.guard import check_tool_guard, is_guard_enabled
+
+        if is_guard_enabled():
+            from tools.registry import tool_router
+
+            matched = tool_router.get_matching_tool(text)
+            tool_name = matched.name if matched is not None else "autonomous_os"
+            g = check_tool_guard(
+                tool_name,
+                {"text": text},
+                target=text[:120],
+                raw_text=text,
+                channel="remote_call",
+            )
+            if g is not None and not g.allowed:
+                spoken = "For security, remote calls are read-only and cannot perform write actions."
+                self.speak_in_call(spoken)
+                return spoken
+
         # 6a. Try ToolRouter (matches autonomous_os, code_forge, code_copilot, apps, etc.)
         from tools.registry import tool_router
         route_res = tool_router.route(text)

@@ -198,6 +198,19 @@ class ToolRouter:
                     continue
                 return tool.name, result
 
+        # 3. Optional Agent Kernel hand-off (active only when BUJJI_KERNEL=true).
+        try:
+            from kernel_bridge.client import KernelClient, is_kernel_enabled
+
+            if is_kernel_enabled():
+                resp = KernelClient().submit_task(clean_text, origin="voice")
+                if resp.get("ok"):
+                    tid = resp.get("data", {}).get("task_id", "")
+                    role = resp.get("data", {}).get("owner_role", "main")
+                    return "agent_task", f"Queued task {tid} for {role}."
+        except Exception as exc:
+            logger.debug("[KERNEL] agent_task hand-off skipped: %s", exc)
+
         return None  # No tool matched -- LLM answers from knowledge
 
     def get_matching_tool(self, user_text: str) -> Optional[Tool]:
@@ -214,8 +227,26 @@ class ToolRouter:
         return None
 
     def _safe_call(self, tool: Tool, user_text: str) -> str:
-        """Call tool.handler, catching all exceptions so a bad tool never
-        crashes the voice loop."""
+        """Call tool.handler, enforcing optional pre-dispatch guard and catching exceptions."""
+        # Seam 2: Standalone fail-closed guard (no-op when BUJJI_KERNEL_GUARD=false).
+        try:
+            from kernel_bridge.guard import check_tool_guard
+
+            guard_res = check_tool_guard(
+                tool.name,
+                {"text": user_text},
+                target=user_text[:120],
+                raw_text=user_text,
+            )
+            if guard_res is not None and not guard_res.allowed:
+                return guard_res.spoken_message or "Blocked by safety policy."
+        except Exception as exc:
+            import os
+
+            if os.environ.get("BUJJI_KERNEL_GUARD", "false").strip().lower() in {"1", "true", "yes", "on"}:
+                logger.error("[KernelGuard] Hook failure on tool '%s' (%s); failing closed.", tool.name, exc)
+                return "Blocked by safety policy due to a guard error."
+
         try:
             return tool.handler(user_text)
         except Exception as e:

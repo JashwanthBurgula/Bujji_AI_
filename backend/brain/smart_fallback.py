@@ -192,6 +192,17 @@ def _dispatch_action_payload(payload: dict[str, Any], original_text: str, lang: 
         msg = str(payload.get("message") or "Hello").strip()
         if not recip:
             return None
+        from kernel_bridge.guard import check_tool_guard
+
+        g = check_tool_guard(
+            "whatsapp.send",
+            {"recipient": recip, "message": msg},
+            target=recip,
+            raw_text=original_text,
+            recipient=recip,
+        )
+        if g is not None and not g.allowed:
+            return ("super_brain", g.spoken_message or "Blocked by safety policy.")
         res = application_agent.send_whatsapp_message(recip, msg)
         return ("super_brain", str(res.get("message") or f"Message sent to {recip}."))
 
@@ -201,6 +212,17 @@ def _dispatch_action_payload(payload: dict[str, Any], original_text: str, lang: 
         ctype = str(payload.get("call_type") or "voice").strip().lower()
         if not recip:
             return None
+        from kernel_bridge.guard import check_tool_guard
+
+        g = check_tool_guard(
+            "whatsapp.call",
+            {"recipient": recip, "call_type": ctype},
+            target=recip,
+            raw_text=original_text,
+            recipient=recip,
+        )
+        if g is not None and not g.allowed:
+            return ("whatsapp_call", g.spoken_message or "Blocked by safety policy.")
         res = application_agent.make_whatsapp_call(recip, call_type=ctype)
         return ("whatsapp_call", str(res.get("message") or f"Calling {recip} on WhatsApp."))
 
@@ -258,7 +280,13 @@ def _dispatch_action_payload(payload: dict[str, Any], original_text: str, lang: 
 
     if action == "autonomous_os":
         from tools.autonomous_os_tool import autonomous_os_handler
-        out = autonomous_os_handler(str(payload.get("goal") or original_text))
+        from kernel_bridge.guard import check_tool_guard
+
+        goal = str(payload.get("goal") or original_text)
+        g = check_tool_guard("autonomous_os", {"goal": goal}, target=goal[:120], raw_text=original_text)
+        if g is not None and not g.allowed:
+            return ("autonomous_os", g.spoken_message or "Blocked by safety policy.")
+        out = autonomous_os_handler(goal)
         return ("autonomous_os", out) if out else None
 
     return None

@@ -560,6 +560,14 @@ class RealtimeVoiceRuntime:
             self.tts_streamer.stop()
         self.barge_in_monitor.stop()
         self.aec.stop()
+        # Seam 3: Forward typed kill event to Agent Kernel when BUJJI_KERNEL=true.
+        try:
+            from kernel_bridge.client import KernelClient, is_kernel_enabled
+
+            if is_kernel_enabled():
+                KernelClient(timeout_s=0.5).cancel(reason=str(getattr(_ev, "reason", "operator_kill")))
+        except Exception:
+            pass
 
     def kill(self, reason: str = "operator_kill") -> None:
         """Broadcast immediate stop across bus, TTS, barge-in monitor, and AEC."""
@@ -665,6 +673,14 @@ class RealtimeVoiceRuntime:
             self._paused_reply = self.last_spoken_reply
         self._last_interrupt_keyword = "bujji"
         ev = self.turn_manager.handle_barge_in(reason="wake_bujji")
+        # Seam 3: Forward cancel to Agent Kernel when BUJJI_KERNEL=true.
+        try:
+            from kernel_bridge.client import KernelClient, is_kernel_enabled
+
+            if is_kernel_enabled():
+                KernelClient(timeout_s=0.5).cancel(reason="wake_bujji")
+        except Exception:
+            pass
         logger.info(
             "wake_interrupt_pause word=%s conf=%.2f peak=%d prev_state=%s stop_ms=%.2f",
             matched_word,
