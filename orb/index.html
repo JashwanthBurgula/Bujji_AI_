@@ -101,10 +101,28 @@
     #versionTag.visible {
       opacity: 1;
     }
+    #eyeBadge {
+      position: fixed;
+      top: 8px;
+      right: 10px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(14, 12, 26, 0.88);
+      border: 1px solid rgba(77, 238, 234, 0.85);
+      color: #7ef9f6;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      font-size: 9px;
+      font-weight: 700;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    #eyeBadge.visible { opacity: 1; }
   </style>
 </head>
 <body>
   <div id="stateBadge" aria-live="polite"></div>
+  <div id="eyeBadge" aria-label="Screen perception active">👁 L0</div>
   <canvas id="orbCanvas"></canvas>
   <div id="transcriptPill" aria-live="polite"></div>
   <div id="versionTag" aria-label="Bujji version"></div>

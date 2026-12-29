@@ -58,6 +58,8 @@ _KNOWN_APPS: Dict[str, Tuple[str, str]] = {
     "word":               ("exe",      "winword.exe"),
     "excel":              ("exe",      "excel.exe"),
     "powerpoint":         ("exe",      "powerpnt.exe"),
+    "power point":        ("exe",      "powerpnt.exe"),
+    "ppt":                ("exe",      "powerpnt.exe"),
     "outlook":            ("exe",      "outlook.exe"),
     "spotify":            ("protocol", "spotify:"),
     "phone link":         ("protocol", "ms-phone:"),

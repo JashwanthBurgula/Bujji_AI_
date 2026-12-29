@@ -580,6 +580,7 @@ if (ipcRenderer) {
 
 const transcriptPill = document.getElementById('transcriptPill');
 const versionTag = document.getElementById('versionTag');
+const eyeBadge = document.getElementById('eyeBadge');
 let transcriptHideTimer = null;
 
 function setVersionLabel(label) {
@@ -648,7 +649,15 @@ function connectWebSocket() {
           if (ipcRenderer) ipcRenderer.send('approval-request', data);
           return;
         }
-        if (data.type === 'eye.state' || data.type === 'task.update') {
+        if (data.type === 'eye.state') {
+          if (eyeBadge) {
+            const active = Boolean(data.active);
+            eyeBadge.textContent = `👁 ${String(data.level || 'L0')}`;
+            eyeBadge.classList.toggle('visible', active);
+          }
+          return;
+        }
+        if (data.type === 'task.update') {
           return;
         }
         if (data.state) {
