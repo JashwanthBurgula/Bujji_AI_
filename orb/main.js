@@ -41,6 +41,7 @@ if (!gotTheLock) {
 
 let mainWindow = null;
 let approvalWindow = null;
+let textInputWindow = null;
 let tray = null;
 let wsStatus = 'connecting';
 let orbState = 'idle';
@@ -128,6 +129,12 @@ function updateTrayUI() {
     { label: orbVersion ? `Bujji AI (${orbVersion})` : 'Bujji AI — Voice Assistant', enabled: false },
     { label: statusLine, enabled: false },
     { type: 'separator' },
+    {
+      label: 'Type Command to Bujji',
+      click: () => {
+        showTextInputWindow();
+      },
+    },
     {
       label: 'Preview Orb (4s)',
       click: () => {
@@ -353,6 +360,74 @@ ipcMain.on('approval-decision', (_event, payload) => {
   }
   if (approvalWindow && !approvalWindow.isDestroyed()) {
     approvalWindow.hide();
+  }
+});
+
+function createTextInputWindow() {
+  if (textInputWindow && !textInputWindow.isDestroyed()) {
+    return textInputWindow;
+  }
+  const primaryDisplay = screen.getPrimaryDisplay();
+  const { width: screenWidth, height: screenHeight, x: screenX, y: screenY } = primaryDisplay.workArea;
+  const boxW = 360;
+  const boxH = 54;
+  const x = Math.round(screenX + screenWidth - boxW - RIGHT_MARGIN);
+  const y = Math.round(screenY + screenHeight - WINDOW_SIZE - BOTTOM_MARGIN - boxH - 12);
+
+  textInputWindow = new BrowserWindow({
+    width: boxW,
+    height: boxH,
+    x,
+    y,
+    transparent: true,
+    frame: false,
+    resizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'text_preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  textInputWindow.setAlwaysOnTop(true, 'screen-saver');
+  textInputWindow.loadFile(path.join(__dirname, 'text_input.html'));
+  textInputWindow.on('closed', () => {
+    textInputWindow = null;
+  });
+  return textInputWindow;
+}
+
+function showTextInputWindow() {
+  const win = createTextInputWindow();
+  const focusIt = () => {
+    if (win && !win.isDestroyed()) {
+      win.show();
+      win.focus();
+      win.setAlwaysOnTop(true, 'screen-saver');
+      win.webContents.send('orb-text-focus');
+    }
+  };
+  if (win.webContents.isLoading()) {
+    win.webContents.once('did-finish-load', focusIt);
+  } else {
+    focusIt();
+  }
+}
+
+ipcMain.on('orb-text-submit', (_event, payload) => {
+  const text = String((payload && payload.text) || '').trim();
+  if (!text || text.length > 500) return;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('ws-send-json', { type: 'text.submit', text });
+  }
+});
+
+ipcMain.on('orb-text-hide', () => {
+  if (textInputWindow && !textInputWindow.isDestroyed()) {
+    textInputWindow.hide();
   }
 });
 

@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_ORB_HOST = "127.0.0.1"
 DEFAULT_ORB_PORT = 8765
 VALID_ORB_STATES = frozenset({"idle", "listening", "thinking", "acting", "speaking", "error"})
-VALID_INBOUND_TYPES = frozenset({"approval.decision", "task.kill", "task.undo"})
+VALID_INBOUND_TYPES = frozenset({"approval.decision", "task.kill", "task.undo", "text.submit"})
 _ALLOWED_ORIGINS = frozenset({"", "null", "file://", "http://127.0.0.1", "http://localhost"})
 _LEVEL_THROTTLE_S = 0.030  # ~33 Hz cap for continuous RMS level updates
 
@@ -390,6 +390,16 @@ class OrbBridge:
             action_hash = str(data.get("action_hash") or "")
             if len(action_hash) != 64:
                 return
+        if msg_type == "text.submit":
+            text = str(data.get("text") or "").strip()
+            if not text or len(text) > 500:
+                return
+            data = {
+                "type": "text.submit",
+                "text": text,
+                "is_final": True,
+                "origin": "orb_text",
+            }
         cb = self._inbound_handler
         if cb is not None:
             try:

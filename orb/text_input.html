@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline';" />
+  <title>Type to Bujji</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: rgba(15, 23, 42, 0.96);
+      color: #f8fafc;
+      border: 1px solid rgba(77, 238, 234, 0.55);
+      border-radius: 12px;
+      padding: 8px 10px;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    #cmd-input {
+      flex: 1;
+      background: rgba(30, 41, 59, 0.9);
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 13px;
+      outline: none;
+    }
+    #cmd-input:focus { border-color: rgba(77, 238, 234, 0.85); }
+    #send-btn {
+      background: #0ea5e9;
+      color: #082f49;
+      border: none;
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <input id="cmd-input" type="text" maxlength="500" placeholder="Type a command for Bujji..." autocomplete="off" />
+  <button id="send-btn" type="button">Send</button>
+  <script src="text_input.js"></script>
+</body>
+</html>
