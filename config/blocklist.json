@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "description": "Windows and apps skipped even at L0 (title never recorded) and excluded from screen capture.",
+  "blocked_process_names": [
+    "1password.exe",
+    "bitwarden.exe",
+    "keepass.exe",
+    "keepassxc.exe",
+    "dashlane.exe",
+    "lastpass.exe",
+    "credentialuibroker.exe",
+    "consent.exe"
+  ],
+  "blocked_title_patterns": [
+    "password",
+    "passkey",
+    "sign in",
+    "login",
+    "netbanking",
+    "internet banking",
+    "hdfc",
+    "icici",
+    "sbi online",
+    "paypal",
+    "stripe checkout",
+    "incognito",
+    "inprivate",
+    "private browsing",
+    "2fa",
+    "otp"
+  ],
+  "blocked_window_classes": [
+    "Credential Dialog Xaml Host"
+  ]
+}

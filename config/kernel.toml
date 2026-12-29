@@ -1,0 +1,33 @@
+# Bujji Agent Kernel configuration (K1+)
+# All runtime flags default OFF in environment (BUJJI_KERNEL=false, BUJJI_KERNEL_GUARD=false, BUJJI_ORB_AUTH=false).
+
+[ipc]
+host = "127.0.0.1"
+port = 8771
+protocol_version = 1
+max_message_bytes = 262144
+request_timeout_s = 5.0
+
+[storage]
+db_path = "data/kernel.db"
+wal_mode = true
+
+[supervisor]
+heartbeat_interval_s = 5.0
+max_missed_heartbeats = 3
+max_steps_per_job = 10
+max_replans_per_job = 1
+default_step_timeout_s = 30.0
+read_retries = 2
+
+[approval]
+ttl_seconds = 60
+hotkey = "Ctrl+Alt+Shift+A"
+kill_hotkey = "Ctrl+Alt+Shift+K"
+
+[models]
+# Model IDs live in config, never hardcoded in orchestrator code.
+primary_light = "gemini-3.1-flash-lite"
+primary_planner = "gemini-3.1-flash-lite"
+local_fallback = "qwen2.5:3b"
+daily_spend_cap_usd = 1.00
