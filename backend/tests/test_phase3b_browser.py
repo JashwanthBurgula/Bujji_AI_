@@ -253,6 +253,7 @@ def test_unit_untrusted_text_authorized_callers_scan():
     """
     authorized_module_substrings = [
         "untrusted_text.py",
+        "kernel/orchestrator/reader.py",  # Quarantined, tool-less Dual-LLM Reader (K4)
         "test_phase3b_browser.py",
         "benchmark_phase3b.py",
     ]
