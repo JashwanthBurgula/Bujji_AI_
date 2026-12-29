@@ -441,6 +441,11 @@ class RealtimeVoiceRuntime:
         self._paused_reply: str = ""
         self._paused_task: str = ""
         self._last_interrupt_keyword: Optional[str] = None
+        self.last_stop_latency_ms: Optional[float] = None
+        self._cancel_record_event = threading.Event()
+        from voice.steering import PartialActionGate
+
+        self.partial_gate = PartialActionGate()
 
         db_override = os.environ.get("TURN_METRICS_DB_PATH", "").strip() or None
         self.metrics_store = metrics_store or TurnMetricsStore(db_path=db_override)
@@ -556,6 +561,7 @@ class RealtimeVoiceRuntime:
 
     def _handle_kill_event(self, _ev: Any) -> None:
         self._killed.set()
+        self._cancel_record_event.set()
         if self.tts_streamer is not None:
             self.tts_streamer.stop()
         self.barge_in_monitor.stop()
@@ -577,6 +583,8 @@ class RealtimeVoiceRuntime:
 
     def begin_partial_turn(self) -> None:
         """Reset partial tracking timers before capturing a new utterance."""
+        self._cancel_record_event.clear()
+        self.partial_gate.reset_turn(self.turn_manager.active_turn_id)
         self._last_partial_text = ""
         self._last_first_partial_ms = None
         self._last_prefetched_tool = None
@@ -605,6 +613,7 @@ class RealtimeVoiceRuntime:
         if not partial or partial == self._last_partial_text:
             return None
         self._last_partial_text = partial
+        self.partial_gate.record_partial(partial, turn_id=self.turn_manager.active_turn_id)
         if self._last_first_partial_ms is None:
             self._last_first_partial_ms = round((time.perf_counter() - self._turn_start_mono) * 1000.0, 2)
             self.turn_manager.record_stage_latency("first_partial_ms", self._last_first_partial_ms)
@@ -644,7 +653,7 @@ class RealtimeVoiceRuntime:
         ev = STTFinalEvent(
             turn_id=tid,
             task_id=task_id,
-            text=text,
+            text=self.partial_gate.finalize(text),
             language=language,
             confidence=max(0.0, min(1.0, float(confidence))),
             endpoint_ms=endpoint_ms,
@@ -690,6 +699,43 @@ class RealtimeVoiceRuntime:
             ev.stop_latency_ms or 0.0,
         )
         return True
+
+    def handle_steering(self, final_text: str):
+        """Handle K2 stop / change / continue steering on a finalized utterance."""
+        from voice.steering import SteeringAction, SteeringDecision, classify_steering, measure_stop_dispatch
+
+        dec = classify_steering(final_text)
+        if dec.action == SteeringAction.STOP:
+            def _cancel() -> None:
+                self._cancel_record_event.set()
+                if self.tts_streamer is not None:
+                    self.tts_streamer.stop()
+                self.pop_paused_context()
+                try:
+                    from kernel_bridge.client import KernelClient, is_kernel_enabled
+
+                    if is_kernel_enabled():
+                        KernelClient(timeout_s=0.5).cancel(reason="steering_stop")
+                except Exception:
+                    pass
+
+            ms = measure_stop_dispatch(_cancel)
+            self.last_stop_latency_ms = ms
+            return SteeringDecision(
+                action=SteeringAction.STOP,
+                original_text=dec.original_text,
+                stop_latency_ms=ms,
+                reason=dec.reason,
+            )
+
+        if dec.action == SteeringAction.CHANGE:
+            self._cancel_record_event.set()
+            if self.tts_streamer is not None:
+                self.tts_streamer.stop()
+            self.save_paused_context(task_text=dec.replacement_text)
+            return dec
+
+        return dec
 
     def save_paused_context(self, *, reply_text: str = "", task_text: str = "") -> None:
         if reply_text:

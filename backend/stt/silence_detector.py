@@ -26,7 +26,7 @@ import logging
 import queue
 import threading
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 import numpy as np
 import sounddevice as sd
@@ -109,7 +109,13 @@ class SilenceBasedRecorder:
         self.last_finalized_monotonic: Optional[float] = None
         self.last_speech_ended_monotonic: Optional[float] = None
 
-    def record(self, no_speech_timeout_s: Optional[float] = None) -> Optional[np.ndarray]:
+    def record(
+        self,
+        no_speech_timeout_s: Optional[float] = None,
+        *,
+        on_chunk: Optional[Callable[[np.ndarray, int], None]] = None,
+        cancel_event: Optional[threading.Event] = None,
+    ) -> Optional[np.ndarray]:
         """
         Block until silence is detected after speech, then return the
         captured audio.
@@ -168,15 +174,25 @@ class SilenceBasedRecorder:
 
             logger.debug("SilenceBasedRecorder: stream open, waiting for speech")
             while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    logger.info("SilenceBasedRecorder: recording cancelled by stop event.")
+                    return None
                 try:
-                    chunk = audio_queue.get(timeout=1.0)
+                    chunk = audio_queue.get(timeout=0.05 if cancel_event is not None else 1.0)
                 except queue.Empty:
-                    if state == "recording":
+                    if state == "recording" and cancel_event is None:
                         logger.warning("Audio queue timeout during recording")
                     continue
 
                 frame = chunk.flatten()
                 total_frames += 1
+
+                # Optional K2 streaming partial hook (UI/prefetch ONLY; never executes actions).
+                if on_chunk is not None:
+                    try:
+                        on_chunk(frame, self.sample_rate)
+                    except Exception as exc:
+                        logger.debug("SilenceBasedRecorder on_chunk skipped: %s", exc)
 
                 # VAD & energy analysis on this 80ms frame
                 vad_r = self._vad.analyse(frame, self.sample_rate)
