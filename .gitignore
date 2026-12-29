@@ -131,6 +131,8 @@ vscode-extension/out/
 # Models
 backend/models/
 models/
+!backend/kernel/models/
+!backend/kernel/models/*.py
 
 config/whatsapp.json
 scratch_*.png
