@@ -561,17 +561,33 @@ class TestLiveBugPrecisionFixes:
             assert "new projects 2027" in r[1]
             mock_site.assert_called_once()
 
-        # Verify CPU default Whisper model is 'small' (P1.6 owner decision) when env override is unset
+        # Verify CPU default Whisper model (S1.2 EN-first: 'base' for en, 'small' for te/auto or explicit override)
         with patch.dict("os.environ", {}, clear=False):
             import os
-            orig = os.environ.pop("BUJJI_WHISPER_MODEL", None)
+            orig_model = os.environ.pop("BUJJI_WHISPER_MODEL", None)
+            orig_lang = os.environ.pop("BUJJI_LANGUAGE", None)
             try:
                 with patch("stt.config._cuda_available", return_value=False):
-                    cfg = STTConfig.from_env()
-                    assert cfg.model_size == "small"
+                    cfg_en = STTConfig.from_env()
+                    assert cfg_en.model_size == "base"
+
+                    os.environ["BUJJI_LANGUAGE"] = "te"
+                    cfg_te = STTConfig.from_env()
+                    assert cfg_te.model_size == "small"
+
+                    os.environ["BUJJI_LANGUAGE"] = "en"
+                    os.environ["BUJJI_WHISPER_MODEL"] = "small"
+                    cfg_override = STTConfig.from_env()
+                    assert cfg_override.model_size == "small"
             finally:
-                if orig is not None:
-                    os.environ["BUJJI_WHISPER_MODEL"] = orig
+                if orig_model is not None:
+                    os.environ["BUJJI_WHISPER_MODEL"] = orig_model
+                else:
+                    os.environ.pop("BUJJI_WHISPER_MODEL", None)
+                if orig_lang is not None:
+                    os.environ["BUJJI_LANGUAGE"] = orig_lang
+                else:
+                    os.environ.pop("BUJJI_LANGUAGE", None)
 
     def test_smart_fallback_omits_thinking_config_for_flash_lite(self):
         from brain.smart_fallback import try_smart_action_fallback
