@@ -83,7 +83,14 @@ def _open_in_vscode(path: str, line: Optional[int] = None) -> bool:
     Open path in VS Code via the `code` CLI.
     Returns True on success, False on error.
     """
-    args = ["code"]
+    import shutil
+
+    code_exe = shutil.which("code") or shutil.which("code.cmd")
+    if not code_exe:
+        logger.error("[Copilot] `code` CLI not found. Is VS Code installed with PATH entry?")
+        return False
+
+    args = [code_exe]
     if line is not None:
         # VS Code supports --goto file:line:col
         args += ["--goto", f"{path}:{line}:1"]
@@ -91,7 +98,7 @@ def _open_in_vscode(path: str, line: Optional[int] = None) -> bool:
         args += [path]
 
     try:
-        subprocess.Popen(args, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(args, shell=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         logger.info("[Copilot] Opened in VS Code: %s%s", path, f" line {line}" if line else "")
         return True
     except FileNotFoundError:
