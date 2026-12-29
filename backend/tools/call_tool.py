@@ -62,8 +62,14 @@ def call_tool_handler(user_text: str) -> Optional[str]:
         phone = raw_digits
         if contact_name and not contact_name.isdigit():
             try:
+                from contacts.models import mask_phone_number
+
                 contact_resolver.update_or_learn_phone(contact_name, raw_digits)
-                logger.info("[CallTool] Learned phone %s for contact %r", raw_digits, contact_name)
+                logger.info(
+                    "[CallTool] Learned phone %s for contact %r",
+                    mask_phone_number(raw_digits),
+                    contact_name,
+                )
             except Exception as e:
                 logger.debug("[CallTool] Error learning phone: %s", e)
 

@@ -890,3 +890,17 @@ def test_bujji_confirm_comms_flag_preserves_high_impact_confirmation():
         # ...while high-impact delete/shutdown/pay ALWAYS stays ECHO_CONFIRM!
         d3 = evaluate_confidence(0.62, "delete old files", is_action=True)
         assert d3.tier == ConfidenceTier.ECHO_CONFIRM
+
+
+def test_desktop_uia_auto_learn_masks_phone_number_in_logs(caplog):
+    from calls.desktop_uia_driver import DesktopUiaDriver
+
+    drv = DesktopUiaDriver()
+    fake_num = "9441234567"
+    with patch("contacts.contact_resolver.contact_resolver.update_or_learn_phone") as mock_learn, \
+         caplog.at_level("INFO", logger="bujji.calls.desktop_uia"):
+        learned = drv._maybe_learn_phone_from_element("TestContact", f"TestContact +91 {fake_num}")
+    assert learned == fake_num
+    mock_learn.assert_called_once_with("TestContact", fake_num)
+    joined = " ".join(r.getMessage() for r in caplog.records)
+    assert fake_num not in joined, "Raw phone number MUST never appear in logs!"

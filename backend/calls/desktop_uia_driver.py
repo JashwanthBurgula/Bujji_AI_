@@ -564,8 +564,14 @@ class DesktopUiaDriver(CallDriver):
             if not is_dummy_phone_number(digits):
                 try:
                     from contacts.contact_resolver import contact_resolver
+                    from contacts.models import mask_phone_number
+
                     contact_resolver.update_or_learn_phone(contact_name, digits)
-                    logger.info("[DesktopUiaDriver] Auto-learned phone %s for %r", digits, contact_name)
+                    logger.info(
+                        "[DesktopUiaDriver] Auto-learned phone %s for %r",
+                        mask_phone_number(digits),
+                        contact_name,
+                    )
                     return digits
                 except Exception as e:
                     logger.debug("[DesktopUiaDriver] Auto-learn error: %s", e)
