@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline';" />
+  <title>Bujji Approval</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: rgba(17, 24, 39, 0.96);
+      color: #f3f4f6;
+      border: 1px solid rgba(251, 191, 36, 0.6);
+      border-radius: 12px;
+      padding: 12px;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow: hidden;
+    }
+    .hdr { display: flex; justify-content: space-between; align-items: center; }
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(239, 68, 68, 0.25);
+      color: #fca5a5;
+    }
+    .ttl { font-size: 11px; color: #9ca3af; font-variant-numeric: tabular-nums; }
+    .summary { font-size: 13px; line-height: 1.35; color: #f9fafb; word-break: break-word; }
+    .meta { font-size: 11px; color: #cbd5e1; word-break: break-word; }
+    .warn {
+      font-size: 11px;
+      color: #fde68a;
+      background: rgba(180, 83, 9, 0.35);
+      padding: 4px 6px;
+      border-radius: 6px;
+      display: none;
+    }
+    .warn.visible { display: block; }
+    .actions { display: flex; gap: 8px; margin-top: auto; }
+    button {
+      flex: 1;
+      border: none;
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #btn-approve { background: #10b981; color: #052e16; }
+    #btn-deny { background: #374151; color: #f9fafb; }
+    #btn-kill { flex: 0.6; background: #991b1b; color: #fef2f2; }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <span class="badge" id="risk-badge">HIGH_IMPACT</span>
+    <span class="ttl" id="ttl-label">60s</span>
+  </div>
+  <div class="summary" id="summary-text">Waiting for approval details...</div>
+  <div class="meta" id="meta-text"></div>
+  <div class="warn" id="prov-warn"></div>
+  <div class="actions">
+    <button id="btn-approve" type="button">Approve</button>
+    <button id="btn-deny" type="button">Deny</button>
+    <button id="btn-kill" type="button">Kill</button>
+  </div>
+  <script src="approval.js"></script>
+</body>
+</html>

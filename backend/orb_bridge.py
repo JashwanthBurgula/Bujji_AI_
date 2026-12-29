@@ -19,21 +19,45 @@ Guarantees:
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import logging
 import os
+import secrets
 import subprocess
 import threading
 import time
 from pathlib import Path
-from typing import Optional, Set
+from typing import Any, Callable, Dict, Optional, Set
+from urllib.parse import parse_qs, urlparse
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_ORB_HOST = "127.0.0.1"
 DEFAULT_ORB_PORT = 8765
 VALID_ORB_STATES = frozenset({"idle", "listening", "thinking", "acting", "speaking", "error"})
+VALID_INBOUND_TYPES = frozenset({"approval.decision", "task.kill", "task.undo"})
+_ALLOWED_ORIGINS = frozenset({"", "null", "file://", "http://127.0.0.1", "http://localhost"})
 _LEVEL_THROTTLE_S = 0.030  # ~33 Hz cap for continuous RMS level updates
+
+
+def _is_orb_auth_enabled() -> bool:
+    return os.environ.get("BUJJI_ORB_AUTH", "false").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _origin_allowed(origin: Optional[str]) -> bool:
+    """Allow Electron file:// / empty Origin or explicit loopback origin; reject arbitrary websites."""
+    if origin is None:
+        return True
+    cleaned = origin.strip().lower()
+    if cleaned in _ALLOWED_ORIGINS:
+        return True
+    parsed = urlparse(cleaned)
+    if parsed.scheme == "file":
+        return True
+    if parsed.scheme in ("http", "https") and parsed.hostname in ("127.0.0.1", "localhost", "::1"):
+        return True
+    return False
 
 
 class OrbBridge:
@@ -63,6 +87,45 @@ class OrbBridge:
         self._running = False
         self._bind_failed = False
         self._orb_proc: Optional[subprocess.Popen] = None
+        self._auth_enabled: bool = _is_orb_auth_enabled()
+        self._auth_token: str = os.environ.get("BUJJI_ORB_TOKEN", "").strip() or (
+            secrets.token_urlsafe(32) if self._auth_enabled else ""
+        )
+        self._inbound_handler: Optional[Callable[[Dict[str, Any]], None]] = None
+
+    def set_inbound_handler(self, handler: Optional[Callable[[Dict[str, Any]], None]]) -> None:
+        """Register callback for authenticated Orb actions (approve, deny, kill, undo)."""
+        self._inbound_handler = handler
+
+    def send_approval_request(self, payload: Dict[str, Any]) -> None:
+        """Push an approval.request payload to the Orb Approval Card."""
+        if not self.enabled or not self._loop or self._loop.is_closed():
+            return
+        msg = json.dumps({"type": "approval.request", **payload})
+        try:
+            self._loop.call_soon_threadsafe(self._schedule_broadcast, msg)
+        except RuntimeError:
+            pass
+
+    def send_eye_state(self, active: bool, level: str = "L0", reason: str = "") -> None:
+        """Show/hide the screen-capture eye indicator on the Orb."""
+        if not self.enabled or not self._loop or self._loop.is_closed():
+            return
+        msg = json.dumps({"type": "eye.state", "active": bool(active), "level": level, "reason": reason[:80]})
+        try:
+            self._loop.call_soon_threadsafe(self._schedule_broadcast, msg)
+        except RuntimeError:
+            pass
+
+    def send_task_update(self, task_id: str, state: str, summary: str = "") -> None:
+        """Broadcast compact task status updates to the Orb."""
+        if not self.enabled or not self._loop or self._loop.is_closed():
+            return
+        msg = json.dumps({"type": "task.update", "task_id": task_id, "state": state, "summary": summary[:160]})
+        try:
+            self._loop.call_soon_threadsafe(self._schedule_broadcast, msg)
+        except RuntimeError:
+            pass
 
     @property
     def is_running(self) -> bool:
@@ -118,9 +181,14 @@ class OrbBridge:
             logger.debug("[OrbBridge] Electron executable not found at %s", electron_exe)
             return
         try:
+            child_env = os.environ.copy()
+            if self._auth_enabled and self._auth_token:
+                child_env["BUJJI_ORB_AUTH"] = "1"
+                child_env["BUJJI_ORB_TOKEN"] = self._auth_token
             self._orb_proc = subprocess.Popen(
                 [str(electron_exe), "."],
                 cwd=str(orb_dir),
+                env=child_env,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
@@ -272,8 +340,74 @@ class OrbBridge:
                 for ws in dead:
                     self._clients.discard(ws)
 
+    @staticmethod
+    def _extract_request_header_and_path(websocket) -> tuple[Optional[str], str]:
+        """Compatible across websockets v12–v16."""
+        req = getattr(websocket, "request", None)
+        if req is not None:
+            headers = getattr(req, "headers", None) or {}
+            origin = headers.get("Origin") or headers.get("origin")
+            path = str(getattr(req, "path", "") or "")
+            return origin, path
+        headers = getattr(websocket, "request_headers", None) or {}
+        origin = headers.get("Origin") or headers.get("origin")
+        path = str(getattr(websocket, "path", "") or "")
+        return origin, path
+
+    def _authorize_client(self, websocket) -> tuple[bool, str]:
+        if not self._auth_enabled:
+            return True, "auth_disabled"
+        origin, path = self._extract_request_header_and_path(websocket)
+        if not _origin_allowed(origin):
+            return False, "forbidden_origin"
+        qs = parse_qs(urlparse(path).query)
+        provided = (qs.get("token") or [""])[0]
+        if not provided and hasattr(websocket, "request") and getattr(websocket.request, "headers", None):
+            hdr = websocket.request.headers.get("Authorization", "")
+            if hdr.lower().startswith("bearer "):
+                provided = hdr[7:].strip()
+        if not self._auth_token or not provided:
+            return False, "missing_token"
+        if not hmac.compare_digest(self._auth_token.encode("utf-8"), provided.encode("utf-8")):
+            return False, "invalid_token"
+        return True, "ok"
+
+    def _handle_inbound_message(self, raw_msg: str) -> None:
+        if not self._auth_enabled:
+            return
+        try:
+            data = json.loads(raw_msg)
+        except Exception:
+            return
+        if not isinstance(data, dict):
+            return
+        msg_type = str(data.get("type") or "").strip()
+        if msg_type not in VALID_INBOUND_TYPES:
+            return
+        if msg_type == "approval.decision":
+            if data.get("decision") not in ("approve", "deny"):
+                return
+            action_hash = str(data.get("action_hash") or "")
+            if len(action_hash) != 64:
+                return
+        cb = self._inbound_handler
+        if cb is not None:
+            try:
+                cb(data)
+            except Exception as exc:
+                logger.warning("[OrbBridge] Inbound handler error for %s: %s", msg_type, exc)
+
     async def _handle_client(self, websocket) -> None:
-        """Registers an Electron overlay client and syncs current state."""
+        """Registers an Electron overlay client, enforces optional auth, and syncs state."""
+        allowed, auth_reason = self._authorize_client(websocket)
+        if not allowed:
+            logger.warning("[OrbBridge] Rejected WebSocket client: %s", auth_reason)
+            try:
+                await websocket.close(code=1008, reason=auth_reason)
+            except Exception:
+                pass
+            return
+
         with self._lock:
             self._clients.add(websocket)
             snapshot = json.dumps({
@@ -292,7 +426,12 @@ class OrbBridge:
             await websocket.send(snapshot)
             if meta_snapshot:
                 await websocket.send(meta_snapshot)
-            await websocket.wait_closed()
+            if self._auth_enabled:
+                async for raw_msg in websocket:
+                    if isinstance(raw_msg, str) and len(raw_msg) <= 16_384:
+                        self._handle_inbound_message(raw_msg)
+            else:
+                await websocket.wait_closed()
         except Exception:
             pass
         finally:

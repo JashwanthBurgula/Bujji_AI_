@@ -557,9 +557,26 @@ if (ipcRenderer) {
 }
 
 // ── 7. WEBSOCKET CONNECTION WITH RECONNECT BACKOFF ─────────────────────────
-const WS_URL = 'ws://127.0.0.1:8765';
+const WS_URL = (() => {
+  try {
+    const params = new URLSearchParams(window.location.search || '');
+    const tok = params.get('token');
+    if (tok) return `ws://127.0.0.1:8765/?token=${encodeURIComponent(tok)}`;
+  } catch (_) {}
+  return 'ws://127.0.0.1:8765';
+})();
 let reconnectDelay = 1000;
 let ws = null;
+
+if (ipcRenderer) {
+  ipcRenderer.on('ws-send-json', (_event, payload) => {
+    if (ws && ws.readyState === 1 && payload && typeof payload === 'object') {
+      try {
+        ws.send(JSON.stringify(payload));
+      } catch (_) {}
+    }
+  });
+}
 
 const transcriptPill = document.getElementById('transcriptPill');
 const versionTag = document.getElementById('versionTag');
@@ -625,6 +642,13 @@ function connectWebSocket() {
         }
         if (data.type === 'transcript') {
           setTranscript(data.text || '', Boolean(data.is_final));
+          return;
+        }
+        if (data.type === 'approval.request') {
+          if (ipcRenderer) ipcRenderer.send('approval-request', data);
+          return;
+        }
+        if (data.type === 'eye.state' || data.type === 'task.update') {
           return;
         }
         if (data.state) {

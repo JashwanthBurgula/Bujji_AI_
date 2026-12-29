@@ -40,6 +40,7 @@ if (!gotTheLock) {
 }
 
 let mainWindow = null;
+let approvalWindow = null;
 let tray = null;
 let wsStatus = 'connecting';
 let orbState = 'idle';
@@ -251,7 +252,11 @@ function createWindow() {
   // Completely click-through (no mouse forwarding overhead)
   mainWindow.setIgnoreMouseEvents(true);
 
-  mainWindow.loadFile(path.join(__dirname, 'index.html'), IS_DEMO_MODE ? { query: { demo: '1' } } : {});
+  const orbQuery = IS_DEMO_MODE ? { demo: '1' } : {};
+  if (process.env.BUJJI_ORB_AUTH === '1' && process.env.BUJJI_ORB_TOKEN) {
+    orbQuery.token = process.env.BUJJI_ORB_TOKEN;
+  }
+  mainWindow.loadFile(path.join(__dirname, 'index.html'), Object.keys(orbQuery).length ? { query: orbQuery } : {});
   logOrb('INFO', `Created orb BrowserWindow (${WINDOW_SIZE}x${WINDOW_SIZE}) at (${x}, ${y}) demo=${IS_DEMO_MODE}`);
 
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
@@ -288,6 +293,77 @@ function createWindow() {
 
   return mainWindow;
 }
+
+function createApprovalWindow() {
+  if (approvalWindow && !approvalWindow.isDestroyed()) {
+    return approvalWindow;
+  }
+  const primaryDisplay = screen.getPrimaryDisplay();
+  const { width: screenWidth, height: screenHeight, x: screenX, y: screenY } = primaryDisplay.workArea;
+  const cardW = 340;
+  const cardH = 190;
+  const x = Math.round(screenX + screenWidth - cardW - RIGHT_MARGIN);
+  const y = Math.round(screenY + screenHeight - WINDOW_SIZE - BOTTOM_MARGIN - cardH - 12);
+
+  approvalWindow = new BrowserWindow({
+    width: cardW,
+    height: cardH,
+    x,
+    y,
+    transparent: true,
+    frame: false,
+    resizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'approval_preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  approvalWindow.setAlwaysOnTop(true, 'screen-saver');
+  approvalWindow.loadFile(path.join(__dirname, 'approval.html'));
+  approvalWindow.on('closed', () => {
+    approvalWindow = null;
+  });
+  return approvalWindow;
+}
+
+ipcMain.on('approval-request', (_event, payload) => {
+  const win = createApprovalWindow();
+  const deliver = () => {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('approval-request', payload);
+      win.showInactive();
+      win.setAlwaysOnTop(true, 'screen-saver');
+    }
+  };
+  if (win.webContents.isLoading()) {
+    win.webContents.once('did-finish-load', deliver);
+  } else {
+    deliver();
+  }
+});
+
+ipcMain.on('approval-decision', (_event, payload) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('ws-send-json', payload);
+  }
+  if (approvalWindow && !approvalWindow.isDestroyed()) {
+    approvalWindow.hide();
+  }
+});
+
+ipcMain.on('approval-kill', (_event, payload) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('ws-send-json', payload);
+  }
+  if (approvalWindow && !approvalWindow.isDestroyed()) {
+    approvalWindow.hide();
+  }
+});
 
 // IPC Visibility handlers: win.hide() on idle, win.showInactive() on active
 ipcMain.on('orb-hide', () => {
