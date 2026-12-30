@@ -41,6 +41,8 @@ from tools.call_tool import call_tool_handler
 from tools.agent_swarm_tool import agent_swarm_handler, AGENT_SWARM_KEYWORDS
 # Bujji SI Core Executive Brain: WhatsApp, ChatGPT automation, compound planning
 from tools.brain_tool import brain_tool_handler, BRAIN_TOOL_KEYWORDS
+# Live Google Workspace Tool: Gmail read/draft + Calendar list (never auto-sends)
+from tools.google_workspace_tool import google_workspace_handler, GOOGLE_WORKSPACE_KEYWORDS
 # Presentation Mode Tool: active-window-guarded PowerPoint / Slides / PDF navigation
 from tools.presentation_tool import presentation_tool_handler, PRESENTATION_KEYWORDS
 from tools.confirm_test_tool import confirm_test_handler
@@ -252,6 +254,15 @@ tool_router.register(Tool(
     keywords=AGENT_SWARM_KEYWORDS,
     handler=agent_swarm_handler,
     priority=34,
+))
+
+# Google Workspace Tool: priority 33 (above autonomous_os 32 & super_brain 30, below call 35)
+tool_router.register(Tool(
+    name="google_workspace",
+    description="Live Gmail read/draft and Google Calendar list (safe read/draft only; never auto-sends).",
+    keywords=GOOGLE_WORKSPACE_KEYWORDS,
+    handler=google_workspace_handler,
+    priority=33,
 ))
 
 # Autonomous OS & Terminal Control Tool: priority 32 — between code_forge (31) and whatsapp_call (35)

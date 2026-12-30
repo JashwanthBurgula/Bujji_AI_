@@ -68,6 +68,7 @@
     "desktop.read": { "risk": "SAFE", "network": [], "idempotent": true },
     "desktop.act": { "risk": "MODERATE", "network": [], "idempotent": false },
     "presentation_mode": { "risk": "SAFE", "network": [], "idempotent": false },
+    "google_workspace": { "risk": "SAFE", "network": ["gmail.googleapis.com", "www.googleapis.com"], "idempotent": false },
     "action_engine": { "risk": "SAFE", "network": [], "idempotent": false, "inspect_keywords": true },
     "smart_action": { "risk": "SAFE", "network": [], "idempotent": false, "inspect_keywords": true },
     "whatsapp_call": { "risk": "VERIFIED_COMMS", "network": [], "idempotent": false, "inspect_keywords": true },
