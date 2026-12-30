@@ -7,6 +7,7 @@ echo [Bujji Kernel] Launching Agent Kernel + Voice Core with safety flags ON...
 set "BUJJI_KERNEL=true"
 set "BUJJI_KERNEL_GUARD=true"
 set "BUJJI_ORB_AUTH=true"
+set "BUJJI_GLOBAL_HOTKEYS=true"
 
 REM Generate fresh per-launch CSPRNG tokens (never printed or logged)
 for /f "usebackq delims=" %%T in (`backend\venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))"`) do set "BUJJI_KERNEL_TOKEN=%%T"

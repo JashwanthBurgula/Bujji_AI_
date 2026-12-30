@@ -131,36 +131,33 @@ class IncomingCallDetector:
         self.config = config or RemoteCompanionConfig.load()
 
     def is_authorized_caller(self, caller_text: str) -> bool:
-        """Checks if the caller identity matches any entry in the authorized list."""
+        """Strictly checks exact normalized caller identity (blocks spoofed substrings)."""
         if not caller_text:
             return False
         clean_target = re.sub(r"[\s\xa0]+", " ", caller_text).strip().lower()
         if clean_target in _GENERIC_UI_LABELS:
             return False
 
-        # 1. Match digits (phone numbers)
         target_digits = re.sub(r"[^\d]", "", clean_target)
-
-        # 2. Match words (strip emojis / special symbols)
         target_words = " ".join(re.findall(r"\b\w+\b", clean_target))
 
         for auth in self.config.authorized_callers:
-            auth_clean = auth.strip().lower()
+            auth_clean = re.sub(r"[\s\xa0]+", " ", auth).strip().lower()
             if not auth_clean:
                 continue
 
-            # Exact or substring match
-            if auth_clean in clean_target or clean_target in auth_clean:
+            # 1. Exact normalized match
+            if auth_clean == clean_target:
                 return True
 
-            # Word-based match (e.g. 'bunny' in 'bunny @🖤🖤')
+            # 2. Exact normalized word match (strips emojis like 'bunny @🖤🖤' == 'bunny', rejects 'bunny_evil')
             auth_words = " ".join(re.findall(r"\b\w+\b", auth_clean))
-            if auth_words and target_words and (auth_words in target_words or target_words in auth_words):
+            if auth_words and target_words and auth_words == target_words:
                 return True
 
-            # Digit-based match (e.g. '9876543210' in '+91 98765 43210')
+            # 3. Exact last-10-digit phone match (both sides must have >= 10 digits)
             auth_digits = re.sub(r"[^\d]", "", auth_clean)
-            if auth_digits and target_digits and (auth_digits in target_digits or target_digits in auth_digits):
+            if len(auth_digits) >= 10 and len(target_digits) >= 10 and auth_digits[-10:] == target_digits[-10:]:
                 return True
 
         return False

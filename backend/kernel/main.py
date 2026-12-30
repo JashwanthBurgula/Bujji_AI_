@@ -167,11 +167,47 @@ class AgentKernelService:
             return {"ok": False, "reason": "no_undo_checkpoint"}
         return {"ok": True, "task_id": undoable.task_id, "undo_ref": undoable.undo_ref}
 
+    def approve_latest_pending(self) -> bool:
+        """Approve the most recent unexpired pending approval via physical hotkey."""
+        row = self.db._conn.execute(
+            "SELECT approval_id, action_hash FROM approvals WHERE status = 'pending' AND consumed = 0 ORDER BY created_at DESC LIMIT 1"
+        ).fetchone()
+        if row is None:
+            return False
+        res = self.db.record_approval_decision(
+            approval_id=str(row["approval_id"]),
+            action_hash=str(row["action_hash"]),
+            decision="approve",
+            method="hotkey",
+        )
+        return res is not None
+
+    def _start_hotkeys_if_enabled(self) -> None:
+        self._hotkeys = None
+        if os.environ.get("BUJJI_TEST_MODE", "").strip() == "1":
+            return
+        if os.environ.get("BUJJI_GLOBAL_HOTKEYS", "false").strip().lower() not in {"1", "true", "yes", "on"}:
+            return
+        from kernel.hotkeys import GlobalHotkeyManager
+
+        self._hotkeys = GlobalHotkeyManager(
+            on_approve=lambda: self.approve_latest_pending(),
+            on_kill=lambda: self._op_kill_all(
+                IPCRequest(request_id="hotkey-kill", token="local", op="kill_all", payload={"reason": "hotkey_kill"})
+            ),
+        )
+        self._hotkeys.start()
+
     async def start(self) -> None:
         self.startup_recover()
         await self.server.start()
+        self._start_hotkeys_if_enabled()
 
     async def stop(self) -> None:
+        hotkeys = getattr(self, "_hotkeys", None)
+        if hotkeys is not None:
+            hotkeys.stop()
+            self._hotkeys = None
         await self.server.stop()
         self.db.close()
 
