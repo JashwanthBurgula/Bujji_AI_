@@ -41,6 +41,8 @@ from tools.call_tool import call_tool_handler
 from tools.agent_swarm_tool import agent_swarm_handler, AGENT_SWARM_KEYWORDS
 # Bujji SI Core Executive Brain: WhatsApp, ChatGPT automation, compound planning
 from tools.brain_tool import brain_tool_handler, BRAIN_TOOL_KEYWORDS
+# Presentation Mode Tool: active-window-guarded PowerPoint / Slides / PDF navigation
+from tools.presentation_tool import presentation_tool_handler, PRESENTATION_KEYWORDS
 from tools.confirm_test_tool import confirm_test_handler
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -219,6 +221,15 @@ tool_router.register(Tool(
     ],
     handler=confirm_test_handler,
     priority=25,
+))
+
+# Presentation Mode Tool: priority 36 (active-window-guarded: returns None outside presentations)
+tool_router.register(Tool(
+    name="presentation_mode",
+    description="Active-window-guarded PowerPoint/Google Slides/PDF slideshow controls (next/prev/start/end).",
+    keywords=PRESENTATION_KEYWORDS,
+    handler=presentation_tool_handler,
+    priority=36,
 ))
 
 # Dedicated WhatsApp Calling Tool (Phase 2): Priority 35 (Higher than super_brain 30)

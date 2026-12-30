@@ -47,7 +47,7 @@ from fastapi.responses import JSONResponse
 
 import env_setup  # noqa: F401 — sets up sys.path and cache dirs early
 
-from api.dependencies import init_services, _stt, _llm, _tts, _ltm, _sessions
+from api.dependencies import init_services, _sessions
 from api.routes import chat as chat_router
 from api.routes import voice as voice_router
 from api.routes import memory as memory_router
@@ -120,6 +120,26 @@ app = FastAPI(
 )
 
 # ── Middleware ────────────────────────────────────────────────────────────────
+
+@app.middleware("http")
+async def optional_bearer_auth_middleware(request, call_next):
+    """Enforce Bearer token auth on non-health routes when BUJJI_API_AUTH=true or BUJJI_API_TOKEN is set."""
+    import hmac
+
+    expected = os.environ.get("BUJJI_API_TOKEN", "").strip()
+    auth_flag = os.environ.get("BUJJI_API_AUTH", "false").strip().lower() in {"1", "true", "yes", "on"}
+    if not auth_flag and not expected:
+        return await call_next(request)
+    if request.url.path in ("/", "/health"):
+        return await call_next(request)
+    if not expected:
+        return JSONResponse(status_code=401, content={"detail": "API auth enabled without BUJJI_API_TOKEN"})
+    hdr = request.headers.get("Authorization", "")
+    provided = hdr[7:].strip() if hdr.lower().startswith("bearer ") else ""
+    if not provided or not hmac.compare_digest(expected.encode("utf-8"), provided.encode("utf-8")):
+        return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
+    return await call_next(request)
+
 
 app.add_middleware(
     CORSMiddleware,

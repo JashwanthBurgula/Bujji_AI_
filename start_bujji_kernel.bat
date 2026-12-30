@@ -1,0 +1,20 @@
+@echo off
+setlocal EnableExtensions
+cd /d "%~dp0"
+
+echo [Bujji Kernel] Launching Agent Kernel + Voice Core with safety flags ON...
+
+set "BUJJI_KERNEL=true"
+set "BUJJI_KERNEL_GUARD=true"
+set "BUJJI_ORB_AUTH=true"
+
+REM Generate fresh per-launch CSPRNG tokens (never printed or logged)
+for /f "usebackq delims=" %%T in (`backend\venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))"`) do set "BUJJI_KERNEL_TOKEN=%%T"
+for /f "usebackq delims=" %%O in (`backend\venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))"`) do set "BUJJI_ORB_TOKEN=%%O"
+
+set "PYTHONPATH=%cd%;%cd%\backend"
+start "Bujji Agent Kernel" /min cmd /c "backend\venv\Scripts\python.exe -m kernel.main"
+timeout /t 1 /nobreak >nul
+
+backend\venv\Scripts\python.exe backend\run.py --wake
+endlocal
