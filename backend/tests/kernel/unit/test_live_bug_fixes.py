@@ -47,9 +47,16 @@ def test_local_document_finder_matches_market_ai_pptx_and_bytesentinel(tmp_path:
     assert _find_local_document("Market AI TeamLade presentation", search_dirs=[desk, docs]) == market_ppt
     assert _find_local_document("Market AI Analysis PPPT", search_dirs=[desk, docs]) == market_ppt
     assert _find_local_document("ByteSentinel PPT", search_dirs=[desk, docs]) == sentinel_ppt
+    assert _find_local_document("Bujji sentinel PPT", search_dirs=[desk, docs]) == sentinel_ppt
+    assert _find_local_document("Bujji sentinel AI partion PPT", search_dirs=[desk, docs]) == sentinel_ppt
     # Plain app launch queries with no doc hint do NOT match documents
     assert _find_local_document("chrome", search_dirs=[desk, docs]) is None
     assert _find_local_document("claude ai", search_dirs=[desk, docs]) is None
+
+    # Phonetic repair: Whisper 'Bujji sentinel' -> 'ByteSentinel'
+    from brain.wake_normalizer import canonicalize_asr_text
+    assert canonicalize_asr_text("open Bujji sentinel ai partion PPT") == "open ByteSentinel ai partion PPT"
+    assert canonicalize_asr_text("open bite sentinel ppt") == "open ByteSentinel ppt"
 
 
 def test_windows_agent_presses_real_f5_home_end_and_refuses_unknown_multi_char():

@@ -439,26 +439,26 @@ def _find_local_document(query: str, search_dirs: Optional[list[Path]] = None) -
                     stem_tokens = [t for t in re.findall(r"[a-z0-9]+", stem_low) if t]
                     stem_collapsed = "".join(stem_tokens)
 
-                    # High-precision score: token hits + collapsed substring + RapidFuzz partial ratio
+                    # High-precision score: token hits + collapsed substring + distinctive token bonus (even if word 1 was misheard)
                     hits = sum(
                         1
                         for qt in name_tokens
                         if qt in stem_collapsed or any(fuzz.ratio(qt, st) >= 75 for st in stem_tokens)
                     )
                     hit_ratio = hits / float(len(name_tokens))
+                    distinctive_hit = any(len(qt) >= 5 and qt in stem_collapsed for qt in name_tokens)
                     fz = float(fuzz.token_set_ratio(" ".join(name_tokens), " ".join(stem_tokens))) / 100.0
-                    # Bonus when first distinctive keyword appears verbatim (e.g. 'market' in 'MarketAI_...')
-                    first_bonus = 0.25 if name_tokens[0] in stem_collapsed else 0.0
+                    first_bonus = 0.25 if (name_tokens[0] in stem_collapsed or distinctive_hit) else 0.0
                     collapsed_bonus = 0.20 if len(collapsed_query) >= 4 and collapsed_query in stem_collapsed else 0.0
                     score = (0.50 * hit_ratio) + (0.35 * fz) + first_bonus + collapsed_bonus
 
-                    if hits >= 1 and score > best_score:
+                    if (hits >= 1 and (hit_ratio >= 0.45 or distinctive_hit)) and score > best_score:
                         best_score = score
                         best_path = p
         except (PermissionError, OSError):
             continue
 
-    return best_path if best_score >= 0.65 else None
+    return best_path if best_score >= 0.60 else None
 
 
 def launch_app(app_name: str) -> ActionResult:
@@ -517,6 +517,9 @@ def launch_app(app_name: str) -> ActionResult:
         return _launch(rtype, target, app_name)
 
     # 1.5 Local presentation / document lookup (e.g. "open Market AI PPT" -> MarketAI_...pptx)
+    doc_tokens = [t for t in re.findall(r"[a-z0-9]+", app_trimmed.lower()) if t]
+    has_doc_hint = any(t in _DOC_HINT_EXTS for t in doc_tokens)
+    has_doc_name = any(t not in _DOC_STOPWORDS and len(t) >= 2 for t in doc_tokens)
     doc_match = _find_local_document(app_trimmed)
     if doc_match is not None:
         logger.info("AppLauncher: local document match -> %s", doc_match)
@@ -537,6 +540,12 @@ def launch_app(app_name: str) -> ActionResult:
                 success=False, action=ActionType.OPEN_APP, target=doc_match.name,
                 message=f"I found {doc_match.name}, but couldn't open it: {e}",
             )
+    if has_doc_hint and has_doc_name:
+        logger.warning("AppLauncher: no local document matched %r (refusing blank app fallback)", app_name)
+        return ActionResult(
+            success=False, action=ActionType.OPEN_APP, target=app_name,
+            message=f"I couldn't find a file matching {app_name} in your Desktop, Documents, or Downloads.",
+        )
 
     # 2. Static alias — partial match
     best_alias_score = 0.0

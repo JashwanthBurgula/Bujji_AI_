@@ -90,6 +90,13 @@ def canonicalize_asr_text(text: str) -> str:
         clean,
         flags=re.IGNORECASE,
     )
+    # Phonetic repair: Whisper mishearing "ByteSentinel" as "Bujji sentinel" / "bite sentinel" / "byte central"
+    clean = re.sub(
+        r"\b(?:bujji|buji|buzzy|bite|byte|bright)\s+sentinel\b|\bbyte\s+central\b",
+        "ByteSentinel",
+        clean,
+        flags=re.IGNORECASE,
+    )
 
     # Phonetic name repair: Whisper transcribing "I am Jashwanth" as "I am just short", "I am jaswant", "I am jashwant"
     clean = re.sub(
