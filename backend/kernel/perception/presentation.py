@@ -41,27 +41,45 @@ class PresentationAction(str, Enum):
 
 
 _START_RE = re.compile(
-    r"^(?:bujji[\s,]+)?(?:start|begin|play|run|open)\s+(?:the\s+|my\s+)?(?:presentation|slide\s*show|ppt)(?:\s+now|\s+please)?[.!?,]*$",
+    r"^(?:bujji[\s,]+)?(?:please\s+|can\s+you\s+)?(?:"
+    r"(?:start|begin|play|run|launch|open|show)\s+(?:the\s+|my\s+)?(?:presentation|slide\s*show|deck|ppt)|"
+    r"go\s+(?:full\s*screen|into\s+presentation(?:\s+mode)?)|"
+    r"present(?:\s+(?:this|the\s+deck|now))?"
+    r")(?:\s+from\s+(?:the\s+)?(?:start|beginning))?(?:\s+now|\s+please)?[.!?,]*$",
     re.IGNORECASE,
 )
 _EXIT_RE = re.compile(
-    r"^(?:bujji[\s,]+)?(?:end|exit|close|stop)\s+(?:the\s+|my\s+)?(?:presentation|slide\s*show)[.!?,]*$",
+    r"^(?:bujji[\s,]+)?(?:please\s+|can\s+you\s+)?(?:end|exit|close|stop|quit|leave)\s+"
+    r"(?:the\s+|my\s+)?(?:presentation|slide\s*show|full\s*screen)(?:\s+now|\s+please)?[.!?,]*$",
     re.IGNORECASE,
 )
 _NEXT_RE = re.compile(
-    r"^(?:bujji[\s,]+)?(?:next(?:\s+slide)?|forward|go\s+forward|advance(?:\s+slide)?|move\s+(?:to\s+)?next(?:\s+slide)?|mundhuku)[.!?,]*$",
+    r"^(?:bujji[\s,]+)?(?:please\s+|can\s+you\s+)?(?:"
+    r"(?:go\s+to\s+|move\s+to\s+|show\s+|flip\s+to\s+|change\s+to\s+)?(?:the\s+)?next(?:\s+(?:slide|one|page))?|"
+    r"(?:move|go|step)\s+forward|"
+    r"forward|"
+    r"advance(?:\s+(?:the\s+)?slide)?|"
+    r"next\s+please|"
+    r"mundhuku"
+    r")(?:\s+please)?[.!?,]*$",
     re.IGNORECASE,
 )
 _PREV_RE = re.compile(
-    r"^(?:bujji[\s,]+)?(?:prev(?:ious)?(?:\s+slide)?|back|go\s+back|last\s+slide\s+please|venakki)[.!?,]*$",
+    r"^(?:bujji[\s,]+)?(?:please\s+|can\s+you\s+)?(?:"
+    r"(?:go\s+to\s+|move\s+to\s+|show\s+|flip\s+to\s+|change\s+to\s+|return\s+to\s+)?(?:the\s+)?prev(?:ious)?(?:\s+(?:slide|one|page))?|"
+    r"(?:the\s+)?(?:prior|earlier|last)\s+(?:slide|one|page)|"
+    r"(?:go|move|step|slide)\s+back(?:\s+(?:one|a\s+slide|slide))?|"
+    r"back(?:\s+(?:slide|one|a\s+slide))?|"
+    r"venakki"
+    r")(?:\s+please)?[.!?,]*$",
     re.IGNORECASE,
 )
 _FIRST_RE = re.compile(
-    r"^(?:bujji[\s,]+)?(?:first\s+slide|go\s+to\s+(?:the\s+)?(?:start|beginning|first\s+slide))[.!?,]*$",
+    r"^(?:bujji[\s,]+)?(?:please\s+|can\s+you\s+)?(?:(?:go\s+to\s+)?(?:the\s+)?first\s+slide|go\s+to\s+(?:the\s+)?(?:start|beginning|first\s+slide))(?:\s+please)?[.!?,]*$",
     re.IGNORECASE,
 )
 _LAST_RE = re.compile(
-    r"^(?:bujji[\s,]+)?(?:last\s+slide|final\s+slide|go\s+to\s+(?:the\s+)?end)[.!?,]*$",
+    r"^(?:bujji[\s,]+)?(?:please\s+|can\s+you\s+)?(?:(?:go\s+to\s+)?(?:the\s+)?final\s+slide|go\s+to\s+(?:the\s+)?end(?:\s+of\s+(?:the\s+)?(?:presentation|deck))?)(?:\s+please)?[.!?,]*$",
     re.IGNORECASE,
 )
 

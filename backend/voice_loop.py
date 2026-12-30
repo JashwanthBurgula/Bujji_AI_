@@ -1055,6 +1055,10 @@ def _run_turn(
         hybrid_turn_manager.play_acknowledgement(language=spoken_lang, is_working=True)
     if _s1_already_spoke:
         timings['tts'] = 0.0
+    elif (reply or "").strip() == "[SILENT]":
+        # Silent verified action (e.g. changing presentation slides without talking over the presenter).
+        timings['tts'] = 0.0
+        logger.info("Turn %d: Silent action completed (tool=%s); skipping TTS.", turn, tool_name)
     else:
         try:
             _deliver_reply(

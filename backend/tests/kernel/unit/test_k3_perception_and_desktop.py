@@ -76,7 +76,7 @@ def test_desktop_agent_presentation_mode_powerpoint_and_slides():
         ("next slide", "right"),
         ("back", "left"),
         ("first slide", "home"),
-        ("last slide", "end"),
+        ("final slide", "end"),
         ("end presentation", "esc"),
     ]:
         req = TaskRequest(task_id="t-pres", utterance=utter, owner_role="desktop")

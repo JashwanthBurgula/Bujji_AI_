@@ -392,8 +392,8 @@ class WindowsAgent:
         # Tertiary fallback: pynput controller
         self.type_text(clean)
 
-    def press_key(self, key_name: str) -> None:
-        """Press a special key (e.g. 'enter', 'tab', 'escape', 'backspace')."""
+    def press_key(self, key_name: str) -> bool:
+        """Press a special key (e.g. 'enter', 'f5', 'home', 'end', 'left', 'right')."""
         key_map = {
             "enter": Key.enter,
             "return": Key.enter,
@@ -402,18 +402,46 @@ class WindowsAgent:
             "escape": Key.esc,
             "space": Key.space,
             "backspace": Key.backspace,
+            "delete": Key.delete,
+            "insert": Key.insert,
+            "home": Key.home,
+            "end": Key.end,
+            "page_up": Key.page_up,
+            "pageup": Key.page_up,
+            "pgup": Key.page_up,
+            "page_down": Key.page_down,
+            "pagedown": Key.page_down,
+            "pgdn": Key.page_down,
             "up": Key.up,
             "down": Key.down,
             "left": Key.left,
             "right": Key.right,
+            "f1": Key.f1,
+            "f2": Key.f2,
+            "f3": Key.f3,
+            "f4": Key.f4,
+            "f5": Key.f5,
+            "f6": Key.f6,
+            "f7": Key.f7,
+            "f8": Key.f8,
+            "f9": Key.f9,
+            "f10": Key.f10,
+            "f11": Key.f11,
+            "f12": Key.f12,
         }
-        k = key_map.get(key_name.lower())
+        norm = (key_name or "").strip().lower()
+        k = key_map.get(norm)
         if k:
             self.keyboard.press(k)
+            time.sleep(0.03)
             self.keyboard.release(k)
-            logger.debug("Pressed key: %s", key_name)
-        else:
+            logger.debug("Pressed special key: %s", norm)
+            return True
+        if len(norm) == 1:
             self.keyboard.type(key_name)
+            return True
+        logger.warning("Unknown special key requested: %r (refusing to type literal text)", key_name)
+        return False
 
     def hotkey(self, *keys: str) -> None:
         """Simulate pressing multiple keys simultaneously (e.g. hotkey('ctrl', 'f'))."""
@@ -429,10 +457,27 @@ class WindowsAgent:
             "escape": Key.esc,
             "space": Key.space,
             "backspace": Key.backspace,
+            "delete": Key.delete,
+            "home": Key.home,
+            "end": Key.end,
+            "page_up": Key.page_up,
+            "page_down": Key.page_down,
             "up": Key.up,
             "down": Key.down,
             "left": Key.left,
             "right": Key.right,
+            "f1": Key.f1,
+            "f2": Key.f2,
+            "f3": Key.f3,
+            "f4": Key.f4,
+            "f5": Key.f5,
+            "f6": Key.f6,
+            "f7": Key.f7,
+            "f8": Key.f8,
+            "f9": Key.f9,
+            "f10": Key.f10,
+            "f11": Key.f11,
+            "f12": Key.f12,
         }
         resolved = [key_map.get(k.lower(), k.lower()) for k in keys]
         for k in resolved:
