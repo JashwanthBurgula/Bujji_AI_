@@ -138,8 +138,13 @@ class FuzzyCommandResolver:
             return None, 0.0, [], False
 
         cleaned = raw_app.lower().strip()
-        # Guard against tiny 1-4 char generic words ('get', 'app') matching unrelated apps via WRatio substring boost
-        scorer = fuzz.QRatio if len(cleaned) <= 4 else fuzz.WRatio
+        # Guard against short-substring WRatio inflation (e.g. 'Market AI PPPT' matching 'claude ai' at 85.5 via 'ai').
+        if len(cleaned) <= 4:
+            scorer = fuzz.QRatio
+        elif len(cleaned.split()) >= 2:
+            scorer = fuzz.token_sort_ratio
+        else:
+            scorer = fuzz.WRatio
         results = process.extract(
             cleaned,
             self.known_apps,
@@ -151,6 +156,15 @@ class FuzzyCommandResolver:
 
         candidates = [(match, float(score)) for match, score, _ in results]
         best_match, best_score = candidates[0]
+
+        # Extra token guard: multi-word queries sharing only a generic token like 'ai' must NOT match an app.
+        if len(cleaned.split()) >= 2 and best_score < 95.0:
+            generic = {"ai", "app", "my", "the", "pro", "new", "open", "code"}
+            q_toks = {t for t in re.findall(r"[a-z0-9]+", cleaned) if t not in generic}
+            c_toks = {t for t in re.findall(r"[a-z0-9]+", best_match.lower()) if t not in generic}
+            if q_toks and c_toks and not (q_toks & c_toks):
+                best_score = min(best_score, 40.0)
+                candidates[0] = (best_match, best_score)
 
         is_ambiguous = False
         if len(candidates) > 1:
@@ -250,7 +264,7 @@ class FuzzyCommandResolver:
             # If compound command, browser query, or autonomous OS/terminal/test/file task, never fuzzy-truncate or misroute as an app
             if re.search(r"\b(?:and|then|play|search|find|send|watch|type|with)\b", raw_app, re.I) or \
                re.search(r"\b(?:in|on|with|using)\s+(?:chrome|google chrome|edge|microsoft edge|firefox|brave|browser)\b", raw_app, re.I) or \
-               re.search(r"\b(?:test|tests|pytest|code|script|terminal|powershell|cmd|backend|build|process|processes|cpu|ram|memory|disk|file|files|folder|downloads?|desktop|doc|docs|pdf|pdfs|log|logs|git)\b", clean_text, re.I):
+               re.search(r"\b(?:test|tests|pytest|code|script|terminal|powershell|cmd|backend|build|process|processes|cpu|ram|memory|disk|file|files|folder|downloads?|desktop|doc|docs|pdf|pdfs|ppt|pptx|pppt|presentation|presentations|slide|slides|deck|excel|xlsx|sheet|sheets|report|log|logs|git)\b", clean_text, re.I):
                 return ResolutionResult(status="unmatched", original_text=clean_text, resolved_text=clean_text)
 
             # Ignore URL-like or system commands

@@ -54,7 +54,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command ^
   "    Where-Object {" ^
   "      $cmd = if ($_.CommandLine) { $_.CommandLine.ToLower() } else { '' };" ^
   "      $exe = if ($_.ExecutablePath) { $_.ExecutablePath.ToLower() } else { '' };" ^
-  "      ($cmd.Contains('run.py') -or $cmd.Contains('voice_loop.py')) -and ($cmd.Contains($rootLow) -or $cmd.Contains('bujji_ai') -or $exe.Contains('bujji_ai'))" ^
+  "      ($cmd.Contains('run.py') -or $cmd.Contains('voice_loop.py') -or $cmd.Contains('kernel.main')) -and ($cmd.Contains($rootLow) -or $cmd.Contains('bujji_ai') -or $exe.Contains('bujji_ai'))" ^
   "    } |" ^
   "    ForEach-Object { Kill-Tree ([int]$_.ProcessId) };" ^
   "}" ^

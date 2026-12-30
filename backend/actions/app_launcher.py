@@ -372,6 +372,95 @@ def _launch(resolve_type: str, target: str, app_name: str) -> ActionResult:
     )
 
 
+_DOC_HINT_EXTS = {
+    "ppt": (".pptx", ".ppt"),
+    "pppt": (".pptx", ".ppt"),
+    "pptx": (".pptx", ".ppt"),
+    "presentation": (".pptx", ".ppt", ".pdf"),
+    "presentations": (".pptx", ".ppt", ".pdf"),
+    "slide": (".pptx", ".ppt"),
+    "slides": (".pptx", ".ppt"),
+    "deck": (".pptx", ".ppt", ".pdf"),
+    "pdf": (".pdf",),
+    "doc": (".docx", ".doc"),
+    "docx": (".docx", ".doc"),
+    "document": (".docx", ".doc", ".pdf"),
+    "excel": (".xlsx", ".xls", ".csv"),
+    "xlsx": (".xlsx", ".xls"),
+    "sheet": (".xlsx", ".xls", ".csv"),
+    "report": (".pdf", ".docx", ".pptx"),
+    "file": (".pptx", ".ppt", ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".txt"),
+}
+_DOC_STOPWORDS = frozenset(_DOC_HINT_EXTS.keys()) | frozenset({"my", "the", "a", "an", "open", "show", "this", "that"})
+
+
+def _find_local_document(query: str, search_dirs: Optional[list[Path]] = None) -> Optional[Path]:
+    """Find a local presentation/document matching a spoken phrase (handles MarketAI_... filenames)."""
+    tokens = [t for t in re.findall(r"[a-z0-9]+", (query or "").lower()) if t]
+    hint_exts: set[str] = set()
+    for t in tokens:
+        hint_exts.update(_DOC_HINT_EXTS.get(t, ()))
+    if not hint_exts:
+        return None
+
+    name_tokens = [t for t in tokens if t not in _DOC_STOPWORDS and len(t) >= 2]
+    if not name_tokens:
+        return None
+    collapsed_query = "".join(name_tokens)
+
+    if search_dirs is None:
+        home = Path.home()
+        search_dirs = [
+            p for p in (
+                home / "OneDrive" / "Desktop",
+                home / "Desktop",
+                home / "OneDrive" / "Documents",
+                home / "Documents",
+                home / "Downloads",
+            )
+            if p.exists()
+        ]
+
+    from rapidfuzz import fuzz
+
+    best_path: Optional[Path] = None
+    best_score = 0.0
+    for base in search_dirs:
+        try:
+            for root, dirs, files in os.walk(base):
+                rel_depth = len(Path(root).relative_to(base).parts)
+                if rel_depth >= 2:
+                    dirs[:] = []
+                for fname in files:
+                    p = Path(root) / fname
+                    if p.suffix.lower() not in hint_exts:
+                        continue
+                    stem_low = p.stem.lower()
+                    stem_tokens = [t for t in re.findall(r"[a-z0-9]+", stem_low) if t]
+                    stem_collapsed = "".join(stem_tokens)
+
+                    # High-precision score: token hits + collapsed substring + RapidFuzz partial ratio
+                    hits = sum(
+                        1
+                        for qt in name_tokens
+                        if qt in stem_collapsed or any(fuzz.ratio(qt, st) >= 75 for st in stem_tokens)
+                    )
+                    hit_ratio = hits / float(len(name_tokens))
+                    fz = float(fuzz.token_set_ratio(" ".join(name_tokens), " ".join(stem_tokens))) / 100.0
+                    # Bonus when first distinctive keyword appears verbatim (e.g. 'market' in 'MarketAI_...')
+                    first_bonus = 0.25 if name_tokens[0] in stem_collapsed else 0.0
+                    collapsed_bonus = 0.20 if len(collapsed_query) >= 4 and collapsed_query in stem_collapsed else 0.0
+                    score = (0.50 * hit_ratio) + (0.35 * fz) + first_bonus + collapsed_bonus
+
+                    if hits >= 1 and score > best_score:
+                        best_score = score
+                        best_path = p
+        except (PermissionError, OSError):
+            continue
+
+    return best_path if best_score >= 0.65 else None
+
+
 def launch_app(app_name: str) -> ActionResult:
     """
     Resolve and launch an application by natural language name.
@@ -426,6 +515,28 @@ def launch_app(app_name: str) -> ActionResult:
         rtype, target = _KNOWN_APPS[normalized]
         logger.info("AppLauncher: alias exact match -> %s %s", rtype, target)
         return _launch(rtype, target, app_name)
+
+    # 1.5 Local presentation / document lookup (e.g. "open Market AI PPT" -> MarketAI_...pptx)
+    doc_match = _find_local_document(app_trimmed)
+    if doc_match is not None:
+        logger.info("AppLauncher: local document match -> %s", doc_match)
+        if platform.system() != "Windows":
+            return ActionResult(
+                success=True, action=ActionType.OPEN_APP, target=doc_match.name,
+                message=f"Opening {doc_match.stem}.",
+            )
+        try:
+            os.startfile(str(doc_match))
+            return ActionResult(
+                success=True, action=ActionType.OPEN_APP, target=doc_match.name,
+                message=f"Opening {doc_match.stem}.",
+            )
+        except Exception as e:
+            logger.error("Local document launch failed for %s: %s", doc_match, e)
+            return ActionResult(
+                success=False, action=ActionType.OPEN_APP, target=doc_match.name,
+                message=f"I found {doc_match.name}, but couldn't open it: {e}",
+            )
 
     # 2. Static alias — partial match
     best_alias_score = 0.0
