@@ -13,8 +13,8 @@ REM Generate fresh per-launch CSPRNG tokens (never printed or logged)
 for /f "usebackq delims=" %%T in (`backend\venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))"`) do set "BUJJI_KERNEL_TOKEN=%%T"
 for /f "usebackq delims=" %%O in (`backend\venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))"`) do set "BUJJI_ORB_TOKEN=%%O"
 
-set "PYTHONPATH=%cd%;%cd%\backend"
-start "Bujji Agent Kernel" /min cmd /c "backend\venv\Scripts\python.exe -m kernel.main"
+set "PYTHONPATH=%cd%\backend;%cd%"
+start "Bujji Agent Kernel" /min cmd /c "cd /d "%cd%\backend" && venv\Scripts\python.exe -m kernel.main"
 timeout /t 1 /nobreak >nul
 
 backend\venv\Scripts\python.exe backend\run.py --wake
