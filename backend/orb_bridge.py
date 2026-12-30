@@ -92,6 +92,7 @@ class OrbBridge:
             secrets.token_urlsafe(32) if self._auth_enabled else ""
         )
         self._inbound_handler: Optional[Callable[[Dict[str, Any]], None]] = None
+        self._last_reject_log: Dict[str, tuple[float, int]] = {}
 
     def set_inbound_handler(self, handler: Optional[Callable[[Dict[str, Any]], None]]) -> None:
         """Register callback for authenticated Orb actions (approve, deny, kill, undo)."""
@@ -411,7 +412,14 @@ class OrbBridge:
         """Registers an Electron overlay client, enforces optional auth, and syncs state."""
         allowed, auth_reason = self._authorize_client(websocket)
         if not allowed:
-            logger.warning("[OrbBridge] Rejected WebSocket client: %s", auth_reason)
+            now_m = time.monotonic()
+            prev_ts, suppressed = self._last_reject_log.get(auth_reason, (0.0, 0))
+            if prev_ts == 0.0 or (now_m - prev_ts) >= 15.0:
+                extra = f" ({suppressed} suppressed)" if suppressed else ""
+                logger.warning("[OrbBridge] Rejected WebSocket client: %s%s", auth_reason, extra)
+                self._last_reject_log[auth_reason] = (now_m, 0)
+            else:
+                self._last_reject_log[auth_reason] = (prev_ts, suppressed + 1)
             try:
                 await websocket.close(code=1008, reason=auth_reason)
             except Exception:

@@ -28,7 +28,7 @@ if "%PAUSE_FLAG%"=="1" (
     echo paused>"%ROOT%\Bujji\logs\bujji.paused"
 )
 
-powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command ^
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$root = '%ROOT%';" ^
   "$rootLow = $root.ToLower();" ^
   "$orbPath = (Join-Path $root 'orb').ToLower();" ^
@@ -41,7 +41,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command ^
   "  }" ^
   "}" ^
   "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" -ErrorAction SilentlyContinue |" ^
-  "  Where-Object { $_.CommandLine -and ($_.CommandLine.Contains('orb_guardian.ps1') -or $_.CommandLine.Contains('BUJJI_ORB_GUARDIAN')) -and $_.ProcessId -ne $PID } |" ^
+  "  Where-Object { $_.CommandLine -and ($_.CommandLine -match '-file\s+.*orb_guardian\.ps1' -or $_.CommandLine.Contains('BUJJI_ORB_GUARDIAN')) -and $_.ProcessId -ne $PID } |" ^
   "  ForEach-Object { Kill-Tree ([int]$_.ProcessId) };" ^
   "$pidFile = Join-Path $root 'Bujji\logs\backend.pid';" ^
   "if ('%STOP_BACKEND%' -eq '1') {" ^

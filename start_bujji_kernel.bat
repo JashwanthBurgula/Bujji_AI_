@@ -2,6 +2,9 @@
 setlocal EnableExtensions
 cd /d "%~dp0"
 
+echo [Bujji Kernel] Stopping any stale Bujji / Orb processes...
+call "%~dp0stop_bujji.bat"
+
 echo [Bujji Kernel] Launching Agent Kernel + Voice Core with safety flags ON...
 
 set "BUJJI_KERNEL=true"

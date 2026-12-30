@@ -675,10 +675,16 @@ function connectWebSocket() {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       ws = null;
       if (ipcRenderer) {
         ipcRenderer.send('orb-ws-status', 'disconnected');
+      }
+      // If backend rejected auth (code 1008), back off to 10s so stale tokenless clients don't spam logs/CPU
+      if (event && event.code === 1008) {
+        reconnectDelay = 10000;
+        setTimeout(connectWebSocket, reconnectDelay);
+        return;
       }
       // Smooth fast reconnect capped at 1.5s so overlay attaches immediately after backend boots
       setTimeout(connectWebSocket, reconnectDelay);

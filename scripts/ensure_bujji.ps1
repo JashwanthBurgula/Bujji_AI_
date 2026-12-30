@@ -28,6 +28,17 @@ if (Test-Path $pausedFlag) {
     exit 0
 }
 
+# Do not spawn tokenless Orb or duplicate backend while Agent Kernel mode is active
+$kernelAlive = Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" -ErrorAction SilentlyContinue |
+    Where-Object {
+        $_.CommandLine -and
+        ($_.CommandLine -match "kernel\.main") -and
+        (($_.ExecutablePath -like "*Bujji_AI*") -or ($_.CommandLine -like "*Bujji_AI*"))
+    }
+if ($kernelAlive) {
+    exit 0
+}
+
 function Start-DetachedExe([string]$workDir, [string]$exe, [string[]]$exeArgs) {
     if (Test-Path $detachVbs) {
         $vbsArgs = @("//B", "//Nologo", $detachVbs, $workDir, $exe) + $exeArgs

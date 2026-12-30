@@ -24,6 +24,17 @@ while ($true) {
         break
     }
 
+    $kernelAlive = Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" -ErrorAction SilentlyContinue |
+        Where-Object {
+            $_.CommandLine -and
+            ($_.CommandLine -match "kernel\.main") -and
+            (($_.ExecutablePath -like "*Bujji_AI*") -or ($_.CommandLine -like "*Bujji_AI*"))
+        }
+    if ($kernelAlive) {
+        Start-Sleep -Seconds 5
+        continue
+    }
+
     $backend = Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" -ErrorAction SilentlyContinue |
         Where-Object {
             $_.CommandLine -and
