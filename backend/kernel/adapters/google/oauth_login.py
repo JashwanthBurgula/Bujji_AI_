@@ -15,6 +15,7 @@ import json
 import secrets
 import sys
 import threading
+import time
 import urllib.parse
 import webbrowser
 from pathlib import Path
@@ -92,6 +93,42 @@ def exchange_code_for_tokens(
     data = resp.json()
     if not isinstance(data, dict) or not data.get("access_token"):
         raise ValueError("Token endpoint response missing access_token.")
+    if "expires_in" in data and "expires_at" not in data:
+        try:
+            data["expires_at"] = time.time() + int(data["expires_in"])
+        except (TypeError, ValueError):
+            pass
+    return data
+
+
+def refresh_access_token(
+    *,
+    client_id: str,
+    client_secret: str,
+    refresh_token: str,
+    token_uri: str = GOOGLE_TOKEN_URL,
+    http_client: Optional[httpx.Client] = None,
+) -> Dict[str, object]:
+    """Exchange a valid refresh_token for a new short-lived access_token."""
+    client = http_client or httpx.Client(timeout=20.0)
+    resp = client.post(
+        token_uri or GOOGLE_TOKEN_URL,
+        data={
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "refresh_token": refresh_token,
+            "grant_type": "refresh_token",
+        },
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    if not isinstance(data, dict) or not data.get("access_token"):
+        raise ValueError("Refresh token response missing access_token.")
+    if "expires_in" in data:
+        try:
+            data["expires_at"] = time.time() + int(data["expires_in"])
+        except (TypeError, ValueError):
+            pass
     return data
 
 
@@ -160,6 +197,9 @@ def run_interactive_login(client_secrets_path: Path, *, token_store: Optional[DP
         code_verifier=verifier,
         redirect_uri=redirect_uri,
     )
+    tokens["client_id"] = client_id
+    tokens["client_secret"] = client_secret
+    tokens["token_uri"] = GOOGLE_TOKEN_URL
     store = token_store or DPAPITokenStore()
     store.save(tokens)
     print("Google OAuth tokens encrypted and saved via Windows DPAPI (never printed or committed).")

@@ -24,6 +24,7 @@ GOOGLE_WORKSPACE_KEYWORDS = [
     r"\bsend\s+(?:an?\s+)?(?:e-?mail|mail)\b",
 ]
 
+_DRAFT_INTENT_RE = re.compile(r"\bdraft\s+(?:an?\s+)?(?:e-?mail|mail|reply)\b", re.IGNORECASE)
 _DRAFT_RE = re.compile(
     r"draft\s+(?:an?\s+)?(?:e-?mail|mail|reply)\s+(?:to\s+)?(?P<to>[^\s]+@[^\s]+)(?:\s+(?:subject\s+(?P<subj>.+?)\s+)?(?:saying|body|about|that)\s+(?P<body>.+))?$",
     re.IGNORECASE,
@@ -54,9 +55,11 @@ def google_workspace_handler(user_text: str, *, client: Optional[Any] = None) ->
         if not re.search(r"\b(?:check|read|show|list|latest|recent|new|draft|send|what'?s|what\s+is|upcoming)\b", text, re.IGNORECASE):
             return None
 
-    # 1. Draft email (SAFE — never sends)
-    draft_m = _DRAFT_RE.search(text)
-    if draft_m:
+    # 1. Draft email (SAFE — never sends, and NEVER falls through to reading inbox)
+    if _DRAFT_INTENT_RE.search(text):
+        draft_m = _DRAFT_RE.search(text)
+        if not draft_m:
+            return "I heard you want to draft an email, but I need the exact email address. Please type or say it like: draft an email to name@gmail.com saying hello."
         to_addr = (draft_m.group("to") or "").strip().rstrip(".,;")
         subject = (draft_m.group("subj") or "Follow up").strip()
         body = (draft_m.group("body") or "Hi, following up on this.").strip()

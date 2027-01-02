@@ -82,3 +82,55 @@ def test_open_gmail_falls_through_to_launcher():
     # Explicit read alongside "open" still summarizes inbox
     out = google_workspace_handler("open gmail and check my latest emails", client=cli)
     assert out is not None and "hr@oracle.com" in out
+
+
+def test_draft_with_name_instead_of_email_does_not_read_inbox():
+    class _FailIfRead:
+        def gmail_search(self, *_a, **_kw):
+            raise AssertionError("Draft without @ must never fall through to gmail_search")
+
+    out = google_workspace_handler("Draft an email to Jashwanth Burugula saying hello", client=_FailIfRead())
+    assert out is not None
+    assert "exact email address" in out.lower()
+
+
+def test_live_rest_auto_refreshes_on_401(monkeypatch):
+    import httpx
+    from kernel.adapters.google.live_rest import GoogleWorkspaceRESTClient
+
+    class _MemStore:
+        def __init__(self):
+            self.data = {
+                "access_token": "expired-tok",
+                "refresh_token": "ref-tok",
+                "client_id": "cid",
+                "client_secret": "csec",
+                "expires_at": 1.0,
+            }
+            self.saves = 0
+
+        def load(self):
+            return dict(self.data)
+
+        def save(self, payload):
+            self.data = dict(payload)
+            self.saves += 1
+
+    calls = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, str(request.url), request.headers.get("Authorization", "")))
+        if "oauth2.googleapis.com/token" in str(request.url):
+            return httpx.Response(200, json={"access_token": "fresh-tok", "expires_in": 3600})
+        if request.headers.get("Authorization") == "Bearer fresh-tok":
+            return httpx.Response(200, json={"messages": [{"id": "m42"}]})
+        return httpx.Response(401, json={"error": "unauthorized"})
+
+    store = _MemStore()
+    http = httpx.Client(transport=httpx.MockTransport(_handler))
+    client = GoogleWorkspaceRESTClient(token_store=store, http_client=http)
+    rows = client.gmail_search("in:inbox", max_results=1)
+    assert rows == [{"id": "m42", "sender": "", "subject": ""}]
+    assert store.saves == 1
+    assert store.data["access_token"] == "fresh-tok"
+    assert store.data["refresh_token"] == "ref-tok"
